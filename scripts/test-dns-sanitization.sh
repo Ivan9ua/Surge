@@ -186,7 +186,10 @@ if sync_public > "$fixture_dir/result.log" 2>&1; then
   echo '错误：不完整源配置仍被发布' >&2
   exit 1
 fi
-[[ "$before" == "$(cksum "$fixture_dir/public/Surge.conf")" ]]
+if [[ "$before" != "$(cksum "$fixture_dir/public/Surge.conf")" ]]; then
+  echo '错误：不完整源配置意外修改了公开模板' >&2
+  exit 1
+fi
 
 for mutation in \
   's#ip/china_ip.conf,DIRECT#ip/china_ip.conf,DIRECT,no-resolve#' \
@@ -240,17 +243,6 @@ awk '
 ' "$repo_root/Surge.conf" > "$fixture_dir/source/Surge.conf"
 reject '微信进程规则误移到专项 IP 之前'
 
-awk '
-  { print }
-  /^\[Proxy\]$/ { print "Node-2 = anytls, example.com, 443, password=YOUR_PROXY_PASSWORD, sni=example.com" }
-' "$repo_root/Surge.conf" > "$fixture_dir/source/Surge.conf"
-validate
-
-sed -E '/^HK = smart,/s/policy-priority="([^"]*)", category=节点选择$/category=节点选择, policy-priority=\1 #!MACOS-ONLY/' "$repo_root/Surge.conf" > "$fixture_dir/source/Surge.conf"
-sync_public
-grep -qE '^HK = smart, .*policy-priority="高级:0\.95; 实验性:1\.05" #!MACOS-ONLY$' "$fixture_dir/public/Surge.conf"
-
-cp "$repo_root/Surge.conf" "$fixture_dir/public/Surge.conf"
 mutate 's|^\[General\]|[General]\n#!include missing.dconf|'
 reject '分离文件引用'
 
@@ -308,6 +300,20 @@ if sync_public > "$fixture_dir/result.log" 2>&1; then
   echo '错误：源文件缺失仍报告同步成功' >&2
   exit 1
 fi
-[[ "$before" == "$(cksum "$fixture_dir/public/Surge.conf")" ]]
+if [[ "$before" != "$(cksum "$fixture_dir/public/Surge.conf")" ]]; then
+  echo '错误：源文件缺失却修改了公开模板' >&2
+  exit 1
+fi
 bash "$fixture_dir/public/scripts/validate-public-config.sh"
+
+awk '
+  { print }
+  /^\[Proxy\]$/ { print "Node-2 = anytls, example.com, 443, password=YOUR_PROXY_PASSWORD, sni=example.com" }
+' "$repo_root/Surge.conf" > "$fixture_dir/source/Surge.conf"
+validate
+
+sed -E '/^HK = smart,/s/policy-priority="([^"]*)", category=节点选择$/category=节点选择, policy-priority=\1 #!MACOS-ONLY/' "$repo_root/Surge.conf" > "$fixture_dir/source/Surge.conf"
+sync_public
+grep -qE '^HK = smart, .*policy-priority="高级:0\.95; 实验性:1\.05" #!MACOS-ONLY$' "$fixture_dir/public/Surge.conf"
+
 echo '单文件配置、凭据脱敏、失败不覆盖及关键分流回归检查通过'
