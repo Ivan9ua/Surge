@@ -103,7 +103,8 @@ if grep -nE '/Users/' "${all_public_files[@]}" >/dev/null; then
   fail "发现本机用户目录路径"
 fi
 
-if grep -hEo '(psk|([[:alnum:]-]*password)|policy-path|username|reality-public-key|reality-short-id|addresses)[[:space:]]*=[[:space:]]*[^,#]*' "${config_files[@]}" |
+if sed -E 's/[[:space:]]*#!(MACOS|IOS)-ONLY[[:space:]]*$//' "${config_files[@]}" |
+  grep -Eo '(psk|([[:alnum:]-]*password)|policy-path|username|reality-public-key|reality-short-id|addresses)[[:space:]]*=[[:space:]]*[^,]*' |
   sed -E 's/[[:space:]]*=[[:space:]]*/=/; s/[[:space:]]+$//' |
   grep -Ev '^(psk=YOUR_SNELL_PSK|([[:alnum:]-]*password)=YOUR_PROXY_PASSWORD|policy-path=YOUR_SURGE_SUBSCRIPTION_URL|username=00000000-0000-0000-0000-000000000000|reality-public-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA|reality-short-id=00000000|addresses=198\.51\.100\.1)$' >/dev/null; then
   fail "发现非占位代理密码、PSK、VLESS 凭据、节点地址或订阅地址"
@@ -118,38 +119,84 @@ if grep -nEi '(ss|ssr|vmess|vless|trojan|hysteria2?)://' "${config_files[@]}" >/
   fail "发现可导入的代理 URI"
 fi
 
-if ! awk '
-  BEGIN { in_proxy=0; bad=0 }
-  /^\[Proxy\][[:space:]]*$/ { in_proxy=1; next }
-  /^\[/ { in_proxy=0 }
-  in_proxy && /^[[:space:]]*[^#;[:space:]][^=]*=/ {
-    if ($0 !~ /= *snell, *example\.com, *8388, *psk=YOUR_SNELL_PSK,/ &&
-        $0 !~ /= *hysteria2, *example\.com, *443, *password=YOUR_PROXY_PASSWORD,.*sni=example\.com/ &&
-        $0 !~ /= *vless, *example\.com, *443, *username=00000000-0000-0000-0000-000000000000,.*sni=example\.com,.*reality-public-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA, *reality-short-id=00000000/ &&
-        $0 !~ /= *external, *exec *= *"\/path\/to\/external-proxy\/start-client\.sh",.*addresses *= *198\.51\.100\.1/) bad=1
-  }
-  END { exit bad }
-' "${config_files[@]}"; then
-  fail "[Proxy] 中存在未经脱敏或未纳入校验器的代理定义"
-fi
-
 if ! grep -qE '(psk=YOUR_SNELL_PSK|password=YOUR_PROXY_PASSWORD|username=00000000-0000-0000-0000-000000000000)' "$scan_root/Surge.conf"; then
   fail "缺少受支持的代理凭据占位符"
 fi
 if ! awk '
-  /= *(snell|hysteria2|anytls|vless|external),/ {
-    if ($0 ~ /= *snell,/ && $0 !~ /= *snell, *example\.com, *8388, *psk=YOUR_SNELL_PSK,/) bad=1
-    if ($0 ~ /= *(hysteria2|anytls),/ && $0 !~ /= *(hysteria2|anytls), *example\.com, *443, *password=YOUR_PROXY_PASSWORD,/) bad=1
-    if ($0 ~ /= *vless,/ && $0 !~ /= *vless, *example\.com, *443, *username=00000000-0000-0000-0000-000000000000,.*sni=example\.com,.*reality-public-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA, *reality-short-id=00000000/) bad=1
-    if ($0 ~ /= *external,/ && $0 !~ /= *external, *exec *= *"\/path\/to\/external-proxy\/start-client\.sh",.*addresses *= *198\.51\.100\.1/) bad=1
+  function valid_proxy(line) {
+    if (line ~ /= *snell,/) {
+      return line ~ /= *snell, *example\.com, *8388, *psk=YOUR_SNELL_PSK,/
+    }
+    if (line ~ /= *hysteria2,/) {
+      return line ~ /= *hysteria2, *example\.com, *443, *password=YOUR_PROXY_PASSWORD,.*sni=example\.com/
+    }
+    if (line ~ /= *anytls,/) {
+      return (line ~ /= *anytls, *example\.com, *443, *password=YOUR_PROXY_PASSWORD(,|$|[[:space:]])/ && (line !~ /sni=/ || line ~ /sni=example\.com/))
+    }
+    if (line ~ /= *vless,/) {
+      return line ~ /= *vless, *example\.com, *443, *username=00000000-0000-0000-0000-000000000000,.*sni=example\.com,.*reality-public-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA, *reality-short-id=00000000/
+    }
+    if (line ~ /= *external,/) {
+      return line ~ /= *external, *exec *= *"\/path\/to\/external-proxy\/start-client\.sh",.*addresses *= *198\.51\.100\.1/
+    }
+    return 0
+  }
+  BEGIN { in_proxy=0; bad=0 }
+  /^[[:space:]]*\[Proxy\][[:space:]]*$/ { in_proxy=1; next }
+  /^[[:space:]]*\[/ { in_proxy=0 }
+  {
+    if (in_proxy && /^[[:space:]]*[^#;[:space:]][^=]*=/ && !valid_proxy($0)) bad=1
+    if (/= *(snell|hysteria2|anytls|vless|external),/ && !valid_proxy($0)) bad=1
   }
   END { exit bad }
-' "$scan_root/Surge.conf"; then
-  fail "代理定义或注释示例仍含真实地址或凭据"
+' "${config_files[@]}"; then
+  fail "[Proxy] 或代理示例中存在未经脱敏或未纳入校验器的代理定义"
 fi
+if ! awk '
+  BEGIN { sec=""; bad=0; gcount=0 }
+  /^[[:space:]]*\[Proxy\][[:space:]]*$/ { sec="proxy"; next }
+  /^[[:space:]]*\[Proxy Group\][[:space:]]*$/ { sec="group"; next }
+  /^[[:space:]]*\[/ { sec=""; next }
+  /^[[:space:]]*(#|;|\/\/|$)/ { next }
+  sec == "proxy" && /=/ {
+    pname = $0; sub(/=.*/, "", pname); gsub(/^[[:space:]]+|[[:space:]]+$/, "", pname)
+    if ($0 ~ /underlying-proxy[[:space:]]*=/) {
+      up = $0
+      sub(/.*underlying-proxy[[:space:]]*=[[:space:]]*/, "", up)
+      sub(/[[:space:]]*(,|$|#).*/, "", up)
+      if (up != "") under[pname] = up
+    }
+  }
+  sec == "group" && /=/ {
+    gname = $0; sub(/=.*/, "", gname); gsub(/^[[:space:]]+|[[:space:]]+$/, "", gname)
+    rhs = $0; sub(/^[^=]*=[[:space:]]*/, "", rhs); sub(/[[:space:]]*#!.*$/, "", rhs)
+    n = split(rhs, parts, ",")
+    gcount++
+    groups[gcount] = gname
+    lines[gcount] = n
+    for (i = 2; i <= n; i++) {
+      tok = parts[i]; gsub(/^[[:space:]]+|[[:space:]]+$/, "", tok)
+      if (tok ~ /=/) break
+      members[gcount, i] = tok
+    }
+  }
+  END {
+    for (g = 1; g <= gcount; g++) {
+      gn = groups[g]
+      for (i = 2; i <= lines[g]; i++) {
+        m = members[g, i]
+        if (m != "" && (m in under) && under[m] == gn) bad=1
+      }
+    }
+    exit bad
+  }
+' "$scan_root/Surge.conf"; then
+  fail "存在策略组自环依赖（代理节点的 underlying-proxy 指向其所属策略组）"
+fi
+grep -Eq '^dns-server[[:space:]]*=[[:space:]]*system([[:space:]]*,|[[:space:]]*$)' "$scan_root/Surge.conf" || fail "dns-server 须将 system 置于首位"
 grep -q 'policy-path=YOUR_SURGE_SUBSCRIPTION_URL' "$scan_root/Surge.conf" || fail "缺少订阅地址占位符"
 for region in HK TW JP SG US; do
-  grep -Eq "^${region}[[:space:]]*=[[:space:]]*smart,.*,[[:space:]]*policy-priority[[:space:]]*=[[:space:]]*\"[^\";,:]+:[0-9]+([.][0-9]+)?(;[[:space:]]*[^\";,:]+:[0-9]+([.][0-9]+)?)*\"[[:space:]]*(,|$)" "$scan_root/Surge.conf" ||
+  grep -Eq "^${region}[[:space:]]*=[[:space:]]*smart,.*,[[:space:]]*policy-priority[[:space:]]*=[[:space:]]*\"[^\";,:#]+:[0-9]+([.][0-9]+)?(;[[:space:]]*[^\";,:#]+:[0-9]+([.][0-9]+)?)*\"[[:space:]]*(,|$|#!(MACOS|IOS)-ONLY[[:space:]]*$)" "$scan_root/Surge.conf" ||
     fail "Smart 地区组 $region 缺少带引号的 policy-priority 或格式不正确"
 done
 grep -q '^FINAL,Proxy,dns-failed$' "$scan_root/Surge.conf" || fail "共享规则缺少预期 FINAL 兜底"
@@ -159,8 +206,8 @@ fi
 grep -qFx 'DOMAIN-SET,https://ruleset.skk.moe/List/domainset/cdn.conf,Proxy,extended-matching' "$scan_root/Surge.conf" || fail "CDN 域名集缺少扩展匹配"
 grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/cdn.conf,Proxy,extended-matching' "$scan_root/Surge.conf" || fail "CDN 规则集缺少扩展匹配"
 grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/stream.conf,Stream,extended-matching' "$scan_root/Surge.conf" || fail "流媒体规则集缺少扩展匹配"
-grep -qFx 'DOMAIN-SET,https://ruleset.skk.moe/List/domainset/apple_cdn.conf,DIRECT' "$scan_root/Surge.conf" || fail "Apple CDN 缺少直连规则"
-grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/microsoft_cdn.conf,DIRECT' "$scan_root/Surge.conf" || fail "Microsoft CDN 缺少直连规则"
+grep -qFx 'DOMAIN-SET,https://ruleset.skk.moe/List/domainset/apple_cdn.conf,DIRECT,extended-matching' "$scan_root/Surge.conf" || fail "Apple CDN 缺少直连规则或扩展匹配"
+grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/microsoft_cdn.conf,DIRECT,extended-matching' "$scan_root/Surge.conf" || fail "Microsoft CDN 缺少直连规则或扩展匹配"
 grep -qFx 'DOMAIN,dl.wechat.com,DIRECT,extended-matching' "$scan_root/Surge.conf" || fail "缺少 dl.wechat.com 直连前置规则或缺少扩展匹配"
 for download_type in domainset non_ip; do
   grep -qE "^.+,https://ruleset\.skk\.moe/List/$download_type/download\.conf,Proxy,extended-matching$" "$scan_root/Surge.conf" || fail "通用下载未映射到 Proxy 或缺少扩展匹配"
@@ -182,16 +229,8 @@ fi
 if grep -q '^PROTOCOL,MTProto,Telegram$' "$scan_root/Surge.conf"; then
   fail "共享规则仍含已删除的 MTProto 入站分流"
 fi
-telegram_cidr_line=$(grep -nFx 'RULE-SET,https://ruleset.skk.moe/List/ip/telegram.conf,Telegram' "$scan_root/Surge.conf" | cut -d: -f1 || true)
-telegram_asn_line=$(grep -nFx 'RULE-SET,https://ruleset.skk.moe/List/ip/telegram_asn.conf,Telegram,no-resolve' "$scan_root/Surge.conf" | cut -d: -f1 || true)
-[[ -n "$telegram_cidr_line" ]] || fail "缺少 Telegram 官方 CIDR 规则"
-if [[ -n "$telegram_asn_line" && "$telegram_cidr_line" -ge "$telegram_asn_line" ]]; then
-  fail "Telegram ASN 补充须位于官方 CIDR 之后并使用同一策略"
-fi
+grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/ip/telegram.conf,Telegram,no-resolve' "$scan_root/Surge.conf" || fail "缺少 Telegram 官方 CIDR 规则或缺少 no-resolve"
 domestic_ip_list=(lan domestic china_ip)
-if grep -q '^RULE-SET,https://ruleset.skk.moe/List/ip/china_ip_ipv6.conf,' "$scan_root/Surge.conf"; then
-  domestic_ip_list+=(china_ip_ipv6)
-fi
 for domestic_ip in "${domestic_ip_list[@]}"; do
   grep -qFx "RULE-SET,https://ruleset.skk.moe/List/ip/$domestic_ip.conf,DIRECT" "$scan_root/Surge.conf" || fail "国内或内网 IP 兜底应允许解析: $domestic_ip"
 done
@@ -200,7 +239,7 @@ grep -qFx 'RULE-SET,https://raw.githubusercontent.com/Ivan9ua/Surge/main/ai-extr
 grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/domestic.conf,DIRECT,extended-matching' "$scan_root/Surge.conf" || fail "国内规则集缺少扩展匹配"
 grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/direct.conf,DIRECT,extended-matching' "$scan_root/Surge.conf" || fail "直连规则集缺少扩展匹配"
 grep -qFx 'DOMAIN,captive.apple.com,DIRECT,extended-matching' "$scan_root/Surge.conf" || fail "captive.apple.com 缺少扩展匹配"
-grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/apple_cn.conf,DIRECT' "$scan_root/Surge.conf" || fail "Apple CN 规则集缺少直连规则"
+grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/apple_cn.conf,DIRECT,extended-matching' "$scan_root/Surge.conf" || fail "Apple CN 规则集缺少直连规则或扩展匹配"
 grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/apple_services.conf,Apple,extended-matching' "$scan_root/Surge.conf" || fail "Apple Services 规则集缺少扩展匹配"
 grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/microsoft.conf,Microsoft,extended-matching' "$scan_root/Surge.conf" || fail "Microsoft 规则集缺少扩展匹配"
 grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/global.conf,Proxy,extended-matching' "$scan_root/Surge.conf" || fail "Global 规则集缺少扩展匹配"
@@ -228,7 +267,7 @@ for ai_domain in \
   'DOMAIN-SUFFIX,huggingface.co'; do
   grep -qFx "$ai_domain" "$scan_root/ai-extra.list" || fail "AI 补充缺少关键产品域名"
 done
-for ip_policy in 'reject REJECT-DROP,no-resolve' 'telegram Telegram' 'stream Stream' 'ai Intelligence' 'neteasemusic DIRECT'; do
+for ip_policy in 'reject REJECT-DROP,no-resolve' 'telegram Telegram,no-resolve' 'stream Stream,no-resolve' 'ai Intelligence,no-resolve' 'neteasemusic DIRECT,no-resolve'; do
   read -r ip_name ip_route <<< "$ip_policy"
   grep -qFx "RULE-SET,https://ruleset.skk.moe/List/ip/$ip_name.conf,$ip_route" "$scan_root/Surge.conf" || fail "专项 IP 参数与最新本地不一致: $ip_name"
 done
@@ -314,7 +353,7 @@ if awk '
 fi
 
 required_platform_ad_rules=(
-  'RULE-SET,https://ruleset.skk.moe/List/non_ip/reject-drop.conf,REJECT-DROP,pre-matching #!MACOS-ONLY'
+  'RULE-SET,https://ruleset.skk.moe/List/non_ip/reject-drop.conf,REJECT-DROP,pre-matching,extended-matching #!MACOS-ONLY'
   'DOMAIN-SET,https://ruleset.skk.moe/List/domainset/reject.conf,REJECT,pre-matching,extended-matching #!MACOS-ONLY'
   'RULE-SET,https://ruleset.skk.moe/List/non_ip/reject.conf,REJECT,extended-matching'
   'RULE-SET,https://ruleset.skk.moe/List/non_ip/reject-no-drop.conf,REJECT-NO-DROP,extended-matching #!MACOS-ONLY'
@@ -324,7 +363,10 @@ for required_rule in "${required_platform_ad_rules[@]}"; do
 done
 
 line_of() {
-  grep -nF "$2" "$1" | head -1 | cut -d: -f1 || true
+  awk -v target="$2" '
+    /^[[:space:]]*(#|;|\/\/)/ { next }
+    index($0, target) > 0 { print NR; exit }
+  ' "$1"
 }
 
 reject_drop_line="$(line_of "$scan_root/Surge.conf" 'List/non_ip/reject-drop.conf')"
@@ -351,15 +393,11 @@ ordered_routes=(
   'List/non_ip/global.conf'
   'wechat.list' 'List/non_ip/neteasemusic.conf'
   'List/non_ip/domestic.conf' 'List/non_ip/direct.conf' 'List/non_ip/lan.conf'
-  'List/ip/reject.conf' 'PROCESS-NAME,/Applications/WeChat.app/,'
-  'List/ip/telegram.conf' 'List/ip/stream.conf' 'List/ip/ai.conf'
-  'List/ip/neteasemusic.conf' 'List/ip/lan.conf' 'List/ip/domestic.conf'
-  'List/ip/china_ip.conf'
+  'List/ip/reject.conf' 'List/ip/telegram.conf' 'List/ip/stream.conf' 'List/ip/ai.conf'
+  'List/ip/neteasemusic.conf' 'PROCESS-NAME,/Applications/WeChat.app/,'
+  'List/ip/lan.conf' 'List/ip/domestic.conf' 'List/ip/china_ip.conf'
+  'FINAL,Proxy,dns-failed'
 )
-if grep -q '^RULE-SET,https://ruleset.skk.moe/List/ip/china_ip_ipv6.conf,' "$scan_root/Surge.conf"; then
-  ordered_routes+=('List/ip/china_ip_ipv6.conf')
-fi
-ordered_routes+=('FINAL,Proxy,dns-failed')
 previous_route_line=0
 for route in "${ordered_routes[@]}"; do
   route_line="$(line_of "$scan_root/Surge.conf" "$route")"

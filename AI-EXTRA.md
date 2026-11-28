@@ -1,6 +1,6 @@
 # AI / Agent 补充规则
 
-更新：2026-11-21。ai-extra.list 共32条，作为 Sukka AI 和 Apple Intelligence 的补充，而非完整替代。仅 DOMAIN / DOMAIN-SUFFIX；引用到 Intelligence 并启用 extended-matching。域名集合不是访问控制白名单，也不是可用性或地区资格保证。
+更新：2026-11-28。ai-extra.list 共32条，作为 Sukka AI 和 Apple Intelligence 的补充，而非完整替代。仅 DOMAIN / DOMAIN-SUFFIX；引用到 Intelligence 并启用 extended-matching。域名集合不是访问控制白名单，也不是可用性或地区资格保证。
 
 ## 收录与来源
 
@@ -29,7 +29,7 @@
 RULE-SET,https://raw.githubusercontent.com/Ivan9ua/Surge/main/ai-extra.list,Intelligence,extended-matching
 RULE-SET,https://ruleset.skk.moe/List/non_ip/ai.conf,Intelligence,extended-matching
 RULE-SET,https://ruleset.skk.moe/List/non_ip/apple_intelligence.conf,Intelligence,extended-matching
-# 然后是 Apple 中国区和 Apple/Microsoft 通用规则，IP 段仍靠后
+# 其后接 captive.apple.com、Apple 中国区（extended-matching）与 Apple/Microsoft 通用规则，IP 段仍靠后
 ```
 
 - 不添加整套 facebook.com、instagram.com、whatsapp.net、googleapis.com、microsoft.com、auth0.com、stripe.com或云服务商ASN。
