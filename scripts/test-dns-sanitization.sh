@@ -186,7 +186,10 @@ if sync_public > "$fixture_dir/result.log" 2>&1; then
   echo '错误：不完整源配置仍被发布' >&2
   exit 1
 fi
-[[ "$before" == "$(cksum "$fixture_dir/public/Surge.conf")" ]]
+if [[ "$before" != "$(cksum "$fixture_dir/public/Surge.conf")" ]]; then
+  echo '错误：不完整源配置意外修改了公开模板' >&2
+  exit 1
+fi
 
 for mutation in \
   's#ip/china_ip.conf,DIRECT#ip/china_ip.conf,DIRECT,no-resolve#' \
@@ -195,17 +198,26 @@ for mutation in \
   's#non_ip/domestic.conf,DIRECT,extended-matching#non_ip/domestic.conf,DIRECT#' \
   's#non_ip/direct.conf,DIRECT,extended-matching#non_ip/direct.conf,DIRECT#' \
   's#DOMAIN,captive\.apple\.com,DIRECT,extended-matching#DOMAIN,captive.apple.com,DIRECT#' \
-  's#non_ip/apple_cn\.conf,DIRECT#non_ip/apple_cn.conf,Proxy#' \
+  's#non_ip/apple_cn\.conf,DIRECT,extended-matching#non_ip/apple_cn.conf,DIRECT#' \
+  's#non_ip/apple_cn\.conf,DIRECT,extended-matching#non_ip/apple_cn.conf,Proxy,extended-matching#' \
   's#non_ip/apple_services\.conf,Apple,extended-matching#non_ip/apple_services.conf,Apple#' \
   's#non_ip/microsoft\.conf,Microsoft,extended-matching#non_ip/microsoft.conf,Microsoft#' \
-  's#non_ip/reject-drop\.conf,REJECT-DROP,pre-matching#non_ip/reject-drop.conf,REJECT-DROP#' \
+  's#non_ip/reject-drop\.conf,REJECT-DROP,pre-matching,extended-matching#non_ip/reject-drop.conf,REJECT-DROP,pre-matching#' \
   's#non_ip/global\.conf,Proxy,extended-matching#non_ip/global.conf,Proxy#' \
   's#\*\.music\.126\.net#*.126.net#' \
   's#100\.64\.0\.0/10,#100.64.0.0/10, 162.14.0.0/16,#' \
-  's#domainset/apple_cdn.conf,DIRECT#domainset/apple_cdn.conf,Proxy#' \
-  's#non_ip/microsoft_cdn.conf,DIRECT#non_ip/microsoft_cdn.conf,Proxy#' \
+  's#domainset/apple_cdn.conf,DIRECT,extended-matching#domainset/apple_cdn.conf,DIRECT#' \
+  's#domainset/apple_cdn.conf,DIRECT,extended-matching#domainset/apple_cdn.conf,Proxy,extended-matching#' \
+  's#non_ip/microsoft_cdn.conf,DIRECT,extended-matching#non_ip/microsoft_cdn.conf,DIRECT#' \
+  's#non_ip/microsoft_cdn.conf,DIRECT,extended-matching#non_ip/microsoft_cdn.conf,Proxy,extended-matching#' \
   's#domainset/reject.conf,REJECT,pre-matching,extended-matching#domainset/reject.conf,REJECT,pre-matching#' \
-  's#ip/neteasemusic.conf,DIRECT#ip/neteasemusic.conf,DIRECT,no-resolve#' \
+  's#ip/telegram.conf,Telegram,no-resolve#ip/telegram.conf,Telegram#' \
+  's#ip/stream.conf,Stream,no-resolve#ip/stream.conf,Stream#' \
+  's#ip/ai.conf,Intelligence,no-resolve#ip/ai.conf,Intelligence#' \
+  's#ip/neteasemusic.conf,DIRECT,no-resolve#ip/neteasemusic.conf,DIRECT#' \
+  's#dns-server = system, #dns-server = 223.5.5.5, #' \
+  's|policy-path=YOUR_SURGE_SUBSCRIPTION_URL|policy-path=YOUR_SURGE_SUBSCRIPTION_URL#secret|' \
+  's#^HK = smart, #HK = smart, VLESS-3, #' \
   's#^encrypted-dns-server = .*#&, https://120.53.53.53/dns-query#' \
   's#https://doh\.360\.cn/dns-query#https://1.12.12.12/dns-query#' \
   '/^doh\.360\.cn = server:101\.198\.198\.198$/d' \
@@ -221,8 +233,16 @@ for mutation in \
   's|^\[Rule\]|[Rule]\nAND,((PROTOCOL,UDP),(DEST-PORT,443),(DOMAIN-SUFFIX,qpic.cn,extended-matching)),REJECT-NO-DROP|' \
   's|^\[Proxy\]|[Testing]\n\n[Proxy]|'; do
   mutate "$mutation"
-  reject '关键规则或平台隔离回退'
+  reject '关键规则、防环、脱敏或平台隔离回退'
 done
+
+awk '
+  /^PROCESS-NAME,\/Applications\/WeChat\.app\/,/ { wc=$0; next }
+  /List\/ip\/telegram\.conf/ && wc { print wc; wc="" }
+  { print }
+' "$repo_root/Surge.conf" > "$fixture_dir/source/Surge.conf"
+reject '微信进程规则误移到专项 IP 之前'
+
 mutate 's|^\[General\]|[General]\n#!include missing.dconf|'
 reject '分离文件引用'
 
@@ -280,6 +300,29 @@ if sync_public > "$fixture_dir/result.log" 2>&1; then
   echo '错误：源文件缺失仍报告同步成功' >&2
   exit 1
 fi
-[[ "$before" == "$(cksum "$fixture_dir/public/Surge.conf")" ]]
+if [[ "$before" != "$(cksum "$fixture_dir/public/Surge.conf")" ]]; then
+  echo '错误：源文件缺失却修改了公开模板' >&2
+  exit 1
+fi
 bash "$fixture_dir/public/scripts/validate-public-config.sh"
+
+awk '
+  { print }
+  /^\[Proxy\]$/ { print "Node-2 = anytls, example.com, 443, password=YOUR_PROXY_PASSWORD, sni=example.com" }
+' "$repo_root/Surge.conf" > "$fixture_dir/source/Surge.conf"
+validate
+
+sed -E '/^HK = smart,/s/policy-priority="([^"]*)", category=节点选择$/category=节点选择, policy-priority=\1 #!MACOS-ONLY/' "$repo_root/Surge.conf" > "$fixture_dir/source/Surge.conf"
+sync_public
+grep -qE '^HK = smart, .*policy-priority="高级:0\.95; 实验性:1\.05" #!MACOS-ONLY$' "$fixture_dir/public/Surge.conf"
+
+awk '
+  { print }
+  /^\[Proxy\]$/ { print "Node-2 = anytls, example.com, 443, password=YOUR_PROXY_PASSWORD, sni = private-sni.invalid" }
+' "$repo_root/Surge.conf" > "$fixture_dir/source/Surge.conf"
+reject 'AnyTLS 带空格的私有 SNI 赋值'
+sync_public
+assert_absent 'private-sni\.invalid'
+grep -q 'Node-2 = anytls, example\.com, 443, password=YOUR_PROXY_PASSWORD, sni=example\.com' "$fixture_dir/public/Surge.conf"
+
 echo '单文件配置、凭据脱敏、失败不覆盖及关键分流回归检查通过'

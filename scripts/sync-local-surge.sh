@@ -46,21 +46,21 @@ sanitize_config() {
     printf '# 公开脱敏模板：仅在私有副本填写占位符并配置证书，切勿回传私有副本。\n\n'
     awk '
       BEGIN { in_keystore=0 }
-      /^[[:space:]]*\[Keystore\][[:space:]]*$/ { in_keystore=1; next }
+      /^[[:space:]]*\[Keystore\]([[:space:]]*((#|;|\/\/).*)?)?$/ { in_keystore=1; next }
       in_keystore && /^[[:space:]]*\[/ { in_keystore=0 }
       !in_keystore { print }
     ' "$input_file" | sed -E \
       -e '/^# 含私密凭据与共用 CA/d' \
       -e '/^[[:space:]]*(ca-p12|ca-passphrase|ca-keystore-name)[[:space:]]*=/d' \
-      -e '/^[[:space:]]*((#|;|\/\/)[[:space:]]*)?(http-api(-mcp|-tls|-web-dashboard)?|external-controller-access|wifi-access-password|http-listen|socks5-listen|wifi-access-http-auth)[[:space:]]*=/Id' \
+      -e '/^[[:space:]]*((#|;|\/\/)[[:space:]]*)?(private-key|http-api(-mcp|-tls|-web-dashboard)?|external-controller-access|wifi-access-password|http-listen|socks5-listen|wifi-access-http-auth)[[:space:]]*=/Id' \
       -e '/^# iPhone 管理/d' \
       -e '/^# HTTPS 管理传输/d' \
       -e 's/^# DoH 引导映射：私人 AliDNS$/# DoH 引导映射：阿里公共 DNS/' \
-      -e 's/(psk=)[^,]*/\1YOUR_SNELL_PSK/g' \
-      -e 's/(password=)[^,]*/\1YOUR_PROXY_PASSWORD/g' \
-      -e 's/(policy-path=)[^,]*/\1YOUR_SURGE_SUBSCRIPTION_URL/g' \
-      -e '/= *smart,/s/(policy-priority[[:space:]]*=[[:space:]]*)([^",[:space:]][^,]*)(,|$)/\1"\2"\3/' \
-      -e 's#icon-url=https://raw\.githubusercontent\.com/lige47/QuanX-icon-rule/main/icon/06jichang/[^,[:space:]]*#icon-url=https://raw.githubusercontent.com/Irrucky/Tool/main/Surge/icon/surge_2.png#g' \
+      -e 's/(psk)[[:space:]]*=[[:space:]]*([^,#]*[^,#[:space:]])([[:space:]]*)(,|$|#)/\1=YOUR_SNELL_PSK\3\4/g' \
+      -e 's/(password)[[:space:]]*=[[:space:]]*([^,#]*[^,#[:space:]])([[:space:]]*)(,|$|#)/\1=YOUR_PROXY_PASSWORD\3\4/g' \
+      -e 's/(policy-path)[[:space:]]*=[[:space:]]*([^,#]*[^,#[:space:]])([[:space:]]*)(,|$|#)/\1=YOUR_SURGE_SUBSCRIPTION_URL\3\4/g' \
+      -e '/= *smart,/s/(policy-priority[[:space:]]*=[[:space:]]*)([^",[:space:]#][^,#]*[^[:space:],#])([[:space:]]*(,|$|#))/\1"\2"\3/' \
+      -e 's#icon-url=https://raw\.githubusercontent\.com/lige47/QuanX-icon-rule/main/icon/06jichang/[^,[:space:]#]*#icon-url=https://raw.githubusercontent.com/Irrucky/Tool/main/Surge/icon/surge_2.png#g' \
       -e 's#https://[A-Za-z0-9.-]+\.alidns\.com/dns-query#https://dns.alidns.com/dns-query#g' \
       -e 's/^[[:space:]]*[A-Za-z0-9.-]+\.alidns\.com([[:space:]]*=)/dns.alidns.com\1/g' \
       -e 's/^[[:space:]]*server-proxy-name[[:space:]]*=.*/server-proxy-name= Hysteria/g' \
@@ -68,12 +68,12 @@ sanitize_config() {
       -e 's/(= *hysteria2, *)[^,]+, *[^,]+,/\1example.com, 443,/g' \
       -e 's/(= *anytls, *)[^,]+, *[^,]+,/\1example.com, 443,/g' \
       -e 's/(= *vless, *)[^,]+, *[^,]+,/\1example.com, 443,/g' \
-      -e 's/(username[[:space:]]*=[[:space:]]*)[^,]*/username=00000000-0000-0000-0000-000000000000/g' \
-      -e 's/(reality-public-key[[:space:]]*=[[:space:]]*)[^,]*/reality-public-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/g' \
+      -e 's/(username[[:space:]]*=[[:space:]]*)([^,#]*[^,#[:space:]])([[:space:]]*)(,|$|#)/username=00000000-0000-0000-0000-000000000000\3\4/g' \
+      -e 's/(reality-public-key[[:space:]]*=[[:space:]]*)([^,#]*[^,#[:space:]])([[:space:]]*)(,|$|#)/reality-public-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\3\4/g' \
       -e 's/(reality-short-id[[:space:]]*=[[:space:]]*)[^,# ]*/reality-short-id=00000000/g' \
       -e 's/(exec[[:space:]]*=[[:space:]]*)"[^"]*"/exec = "\/path\/to\/external-proxy\/start-client.sh"/g' \
       -e 's/(addresses[[:space:]]*=[[:space:]]*)[^,# ]*/addresses = 198.51.100.1/g' \
-      -e 's/(sni=)[^,]*/\1example.com/g' \
+      -e 's/(,[[:space:]]*sni)[[:space:]]*=[[:space:]]*([^,#]*[^,#[:space:]])([[:space:]]*)(,|$|#)/\1=example.com\3\4/g' \
       -e 's/^[[:space:]]*secret[[:space:]]*=.*/secret = 00000000000000000000000000000000/' |
       awk -v map_file="$alias_map_file" '
         BEGIN {
@@ -95,6 +95,14 @@ sanitize_config() {
               }
             }
             close(map_file)
+            for (i = 1; i <= n; i++) {
+              for (j = i + 1; j <= n; j++) {
+                if (length(olds[j]) > length(olds[i])) {
+                  tmp = olds[i]; olds[i] = olds[j]; olds[j] = tmp
+                  tmp = news[i]; news[i] = news[j]; news[j] = tmp
+                }
+              }
+            }
           }
         }
         {

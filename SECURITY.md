@@ -5,8 +5,10 @@
 ## 提交前检查
 
 ```bash
-scripts/validate-public-config.sh
-scripts/test-dns-sanitization.sh
+bash -n scripts/*.sh
+bash scripts/validate-public-config.sh --history
+bash scripts/test-dns-sanitization.sh
+surge-cli --check Surge.conf
 ```
 
 本地真实配置仅能通过 `scripts/sync-local-surge.sh <目录> --apply` 同步。该脚本先在临时目录脱敏并校验，校验失败时不会覆盖仓库文件。私有节点名称与订阅策略组名称通过保存在仓库之外的 `$HOME/.config/surge-public-sync/aliases.map`（或 `SURGE_ALIAS_MAP`）映射为公开别名，并由校验脚本的严格公开白名单与中性图标规则强制把关，避免任何厂商、节点或机场命名线索进入公开仓库。

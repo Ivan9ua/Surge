@@ -1,6 +1,6 @@
 # Surge 双端单文件配置
 
-个人 Surge Mac / iPhone 公开脱敏模板。更新：2026-11-24，完成双栈 DoH 副上游替换（`1.12.12.12` → `doh.360.cn` + 独立 `[Host]` 引导）、统一全组 HTTP `proxy-test-url` 测速标尺、严格公开白名单脱敏映射及全部规则文档同步。不发布真实节点、订阅、个人 DNS 标识、管理密钥或证书，也不将模板视为当前设备完整运行态。
+个人 Surge Mac / iPhone 公开脱敏模板。更新：2026-11-28，完成 `VLESS-3` 策略防环移除、4 项规则 `,extended-matching` 与专项 IP `,no-resolve` 恢复、Mac 微信兜底置回国内 IP 前、`dns-server` `system` 前置及校验/脱敏脚本加固，并同步双端规则与维护文档。不发布真实节点、订阅、个人 DNS 标识、管理密钥或证书，也不将模板视为当前设备完整运行态。
 
 ## 文件与使用
 
@@ -10,7 +10,7 @@
 | [wechat.list](wechat.list) | 11 条微信纯域名差量直连规则，配合 `domestic.conf` 在线引用 |
 | [ai-extra.list](ai-extra.list) | 32 条纯域名 AI/Agent 补充规则；与 Sukka AI 配合 |
 | [AI-EXTRA.md](AI-EXTRA.md) | AI 补充范围、来源、排序与验证边界 |
-| [RULESET-MAINTENANCE.md](RULESET-MAINTENANCE.md) | 2026-11-22 规则集维护、双端运行态样本与校验护栏 |
+| [RULESET-MAINTENANCE.md](RULESET-MAINTENANCE.md) | 2026-11-28 规则集维护、双端核对边界与校验护栏 |
 | [BLOG-RULE-AUDIT.md](BLOG-RULE-AUDIT.md) | 2026-11-28 规则顺序、38 条主规则核对与未验证边界 |
 | [SECURITY.md](SECURITY.md) | 脱敏同步、白名单校验与泄露处理 |
 | [scripts/](scripts/) | 同步、安全校验及合成数据回归测试 |
@@ -29,30 +29,32 @@
 
 排序参考 [Sukka 博客](https://blog.skk.moe/post/i-have-my-unique-surge-setup/)，并非逐项照搬：
 
-云元数据双层拦截 → 广告与 HTTPDNS（Mac 全量 + iPhone 共享轻量 `non_ip/reject.conf`）→ CDN → 流媒体 → Telegram → Apple/Microsoft 国内 CDN → `dl.wechat.com` 直连 / 下载与更新 → AI 补充/Sukka AI/Apple Intelligence → Apple 中国区/其他服务 → Microsoft → 海外 → 微信差量 → 网易云音乐 → 国内/直连 → 内网域名 → 广告 IP → 微信进程（Mac）→ 专项 IP → 内网/国内 IP → FINAL
+云元数据双层拦截 → 广告与 HTTPDNS（Mac 全量 + iPhone 共享轻量 `non_ip/reject.conf`）→ CDN → 流媒体 → Telegram → Apple/Microsoft 国内 CDN → `dl.wechat.com` 直连 / 下载与更新 → AI 补充/Sukka AI/Apple Intelligence → Apple 中国区/其他服务 → Microsoft → 海外 → 微信差量 → 网易云音乐 → 国内/直连 → 内网域名 → 广告 IP → 专项 IP → 微信进程（Mac）→ 内网/国内 IP → FINAL
 
-- 广告主规则按 Sukka 原则将 `non_ip/reject-drop.conf` 置于广告组首位（Mac），启用 `pre-matching`，`domainset/reject.conf` 同时启用 `pre-matching,extended-matching`，并放开轻量 `non_ip/reject.conf` 双端共享以统一拦截微信私有 HTTPDNS（`dns.wechat.com`、`dns/udns/aedns.weixin.qq.com`）与朋友圈广告（`wxsnsdy`）；CDN 和下载走 Proxy，并在 `domainset/download.conf` 前新增 `DOMAIN,dl.wechat.com,DIRECT,extended-matching`。
-- Apple/Microsoft 国内 CDN、Apple 中国区、微信、网易云音乐、国内与内网走直连。三个 Sukka IP 查询 API 随 `global.conf` 走 `Proxy`。部分出口可能出现 TLS EOF。
-- CDN、流媒体和 Telegram 域名集、下载、AI、微信差量、`dl.wechat.com`、`captive.apple.com`、Apple 服务、Microsoft、海外和通用国内域名集等保留 `extended-matching`。Apple/Microsoft 国内 CDN 与 Apple 中国区规则使用常规匹配。
-- 广告 IP 和前置云元数据 IP 使用 `no-resolve`。Mac 微信进程规则位于广告 IP 之后，其余专项及国内/内网 IP 之前。其余 IP 组允许解析，查询失败由 `FINAL,Proxy,dns-failed` 兜底。
+- 广告主规则按 Sukka 原则将 `non_ip/reject-drop.conf` 置于广告组首位（Mac），同时启用 `pre-matching,extended-matching`，`domainset/reject.conf` 同用 `pre-matching,extended-matching`，并放开轻量 `non_ip/reject.conf` 双端共享以统一拦截微信私有 HTTPDNS（`dns.wechat.com`、`dns/udns/aedns.weixin.qq.com`）与朋友圈广告（`wxsnsdy`）；CDN 和下载走 Proxy，并在 `domainset/download.conf` 前新增 `DOMAIN,dl.wechat.com,DIRECT,extended-matching`。
+- Apple/Microsoft 国内 CDN、Apple 中国区、微信、网易云音乐、国内与内网走直连。三个 Sukka IP 查询 API 随 `global.conf` 走 `Proxy`（若遇少数机场节点 `TLS EOF`，按正常出口体检暴露或剔除异常节点）。
+- 除 `lan.conf` 与末尾允许解析的国内 IP 段外，全部主要域名/规则集（含 `reject-drop`、CDN、流媒体、Telegram、Apple/Microsoft 国内 CDN、`dl.wechat.com`、下载、AI、`captive.apple.com`、Apple 中国区与服务、Microsoft、海外、微信差量、网易云音乐、通用国内与直连）统一启用 `extended-matching`。
+- 广告 IP 与全部专项 IP 规则（`reject`、`telegram`、`stream`、`ai`、`neteasemusic`）均使用 `no-resolve`。Mac 微信进程规则位于专项 IP（`ip/neteasemusic`）之后、内网/国内 IP（`ip/lan`–`china_ip`）之前；仅末尾内网/国内 IP 允许 DNS 解析，解析失败由 `FINAL,Proxy,dns-failed` 兜底。
 - DoH 上游保留公共/私人阿里 DNS + 跨厂商 360 公共 DoH（`https://doh.360.cn/dns-query`，已将触发限流 `429` 的腾讯 `1.12.12.12` 彻底替换）。`always-real-ip` 已剔除 `musicapi.taihe.com` 与 `mdn.open.wo.cn` 两条无解析死域，并将 `*.126.net` 精准收窄为 `*.music.126.net`；`skip-proxy` 移除 Enhanced Mode 下不再需要的 5 段历史公网 CIDR（`162.14.0.0/16`、`211.99.96.0/19`、`162.159.192/193/195.0/24`），保留内网段与国内银联/App 例外。
 - 当前已长期关闭 IPv6（`ipv6=false`、`ipv6-vif=disabled`），并移除冗余的 `china_ip_ipv6.conf`，避免双栈 `AAAA` 并发查询与冷解析尾延迟；不宣称可单独解决特定运营商或下载限速问题。
 - 全局测试统一使用纯 HTTP `proxy-test-url`（各节点不再单独覆写 HTTPS `test-url`，避免同一 `smart` 组内“热 TLS 二次请求 vs 冷 HTTP”计分不对称），且保持省略 VLESS `client-fingerprint` 与 `ecn`（默认 `auto`）及不启用 `ech-config`；延迟不等于吞吐。地区与机场订阅同属 `节点选择` 分类。
-- 策略组依次为 Proxy、Intelligence、Stream、Telegram、Apple、Microsoft、HK、TW、JP、SG、US、Subscription。地区选项统一为 HK、TW、JP、SG、US；AI 组保留 US 首位，其余地区按相同相对顺序排列，`Stream` 由代理组接管。 第三个 VLESS 节点保留 `underlying-proxy=HK`。
-- DNS 劫持仅配置 `8.8.8.8:53`、`8.8.4.4:53`；主配置 `[Host]` 保留 DoH 独立引导映射（公开版使用 `dns.alidns.com = 223.5.5.5, 223.6.6.6` 与 `doh.360.cn = server:101.198.198.198`），设备启用的 Local DNS Mapping 模块另行提供国内规则分流映射。 传统 DNS 配置为 `223.5.5.5, 119.29.29.29, system`，开启 `read-etc-hosts`。
+- 策略组依次为 Proxy、Intelligence、Stream、Telegram、Apple、Microsoft、HK、TW、JP、SG、US、Subscription。5 个地区 `smart` 组为 `HK`、`TW`、`JP`、`SG`、`US`；`Intelligence` 组仅选 `US`、`TW`、`JP`、`SG` 及直连 VLESS 节点（不含 `HK`），`Stream` 与 `Telegram` 为独立 `select` 组（成员含 5 个地区及 `VLESS-1`/`VLESS-2`），`Proxy` 额外包含 `VLESS-3`。`VLESS-3`（`underlying-proxy=HK`）仅挂在 `Proxy` 下，严禁放回 `HK` 组以免形成自环依赖。
+- DNS 劫持仅配置 `8.8.8.8:53`、`8.8.4.4:53`；主配置 `[Host]` 保留 DoH 独立引导映射（公开版使用 `dns.alidns.com = 223.5.5.5, 223.6.6.6` 与 `doh.360.cn = server:101.198.198.198`），设备启用的 Local DNS Mapping 模块另行提供国内规则分流映射。传统 DNS 将 `system` 置于首位（`dns-server = system, 223.5.5.5, 119.29.29.29`），避免公网 DNS `NXDOMAIN` 截断内网 Split-DNS，并开启 `read-etc-hosts`（Mac）。
 - `[General]` 通过 `tun-included-routes = 169.254.169.254/32` 配合 `[IP Rewrite]`（`169.254.169.254 = reject`）及前置 `IP-CIDR,169.254.169.254/32,REJECT-NO-DROP,no-resolve,pre-matching` 完成云元数据探测双层阻断；保留 `skip-proxy`、`always-real-ip`（含多级 `time.*.apple.com`）、网易云、`hostname-disabled`。
 
 ## 微信与 QUIC
 
 主配置仅引用一次 `main/wechat.list`，使用 `DIRECT,extended-matching`。自 2026-11-21 起，`wechat.list` 按 Sukka 差量原则瘦身为 **11 条纯 `DOMAIN`/`DOMAIN-SUFFIX` 规则**（配合已启用 `extended-matching` 的 `non_ip/domestic.conf`）：仅保留 Sukka 未覆盖的微信海外（`wechat.com` 等）、支付（`tenpay.com`、`wechatpay.com`、`wechatpay.cn`）、小程序（`servicewechat.com`）、开放网关（`wxgateway.com`）、企业微信（`wecom.work`）及微信生态（`wetype.cn`、`iot-tencent.com`、`wechatlegal.net`、`slife.xy-asia.com`）；已清除与 `domainset/reject.conf` 冲突的 5 条规则、24 条被 `domestic.conf` 覆盖的重叠项及无有效解析的历史条目，并取消规则集内 `AND/NOT` 排除逻辑（微信 HTTPDNS 与朋友圈广告统一交由主配置顶部 `reject` 规则双端拦截）。`dl.wechat.com` 在 `download.conf` 前显式直连；不使用通用腾讯大表、静态 IP/ASN 或顶层 `DOMAIN-KEYWORD`。
 
-Mac 的微信进程兜底使用 `/Applications/WeChat.app/` 路径前缀，覆盖应用包内的主程序和辅助进程。iPhone 忽略这条规则。always-real-ip 已移除四个宽泛微信媒体后缀，保留本地登录回调例外。
+Mac 的微信进程兜底使用 `/Applications/WeChat.app/` 路径前缀，位于专项 IP 规则（`ip/neteasemusic.conf`）之后、内网/国内 IP 规则之前，覆盖应用包内的主程序和辅助进程；iPhone 忽略这条规则。`always-real-ip` 已移除四个宽泛微信媒体后缀，保留本地登录回调例外。
 
 已彻底撤回 `qpic.cn`、`qlogo.cn`、`video.qq.com`、`weixin.qq.com` 四条内联 UDP 443 硬拒绝，并删除仓库中已弃用的 `quic-reject.list` 文件（校验脚本同步禁止再次引用或恢复该文件）。双端代表性 UDP 443 域名及携带可见 SNI 的请求按当前规则直连。自有 `wechat.list` 覆盖微信差量域名，Sukka `domestic.conf` 覆盖包括 `qpic.cn`、`qlogo.cn` 和朋友圈视频在内的常见微信媒体域名。这不影响独立广告规则，也不等于启用 `block-quic=adaptive`。
 
 此前用户反馈的局部 UDP 拒绝、SG 出口及 Wi-Fi/热点对照均未明显改善慢视频，未证明硬拒绝有稳定收益，因此彻底清理不再保留。用户近期反馈 iPhone 视频已明显改善，但不能将改善归因于删除规则。若未来确有实测必要，仅在独立新规则分支中验证，不恢复未经验证的宽泛拦截。
 
 ## 模块与验证
+
+2026-11-28 EGM 全量审计与配置脚本修复（Mac `6.13.0 (12950)` / Core `6013000`）：将 `VLESS-3`（`underlying-proxy=HK`）移出 `HK` Smart 组消除策略图自环并在本地与同步脚本中统一 `policy-priority="..."` 双引号格式；为 `non_ip/reject-drop.conf`、`domainset/apple_cdn.conf`、`non_ip/microsoft_cdn.conf`、`non_ip/apple_cn.conf` 恢复 `,extended-matching`；为 `ip/telegram.conf`、`ip/stream.conf`、`ip/ai.conf`、`ip/neteasemusic.conf` 恢复 `,no-resolve` 并将 Mac 微信 `/Applications/WeChat.app/` 下移至 `ip/neteasemusic.conf` 之后、国内 IP 之前；将 `dns-server` 调整为 `system, 223.5.5.5, 119.29.29.29`；保留因 `USER-AGENT` 命中而维持的 `non_ip/neteasemusic.conf`。同步修补 `validate-public-config.sh` 与 `sync-local-surge.sh`（防环检查、`#` 截断与行尾标签边界修复、`anytls` 校验统一、移除无用的 Quantumult X 脚本 `scripts/geo-node-info.js`）。Mac `surge-cli --check` / `reload` 及 `rule explain` 实测裸 IP+SNI 命中与无提前 DNS 查询均通过；iPhone 端重载、NE 内存与模块状态本轮未从 Mac 端实机核验。
 
 2026-11-24 `6.13.0 (12920)` / iOS `6.100.0 (4042)` 多日审计与 DNS/Smart/IPv6 调优：移除 VLESS 单节点 `https://` `test-url` 覆写以统一 `US` Smart 组同标尺 HTTP 测速，保持省略 VLESS `client-fingerprint` 与 `ecn`（默认 `auto`，兼容 `12920` 原生指纹与系统自适应 ECN，不与 REALITY 混用 `ech-config`）；将副 DoH 由高并发触发 `429` 的 `1.12.12.12` 替换为 `https://doh.360.cn/dns-query` 并在 `[Host]` 增补 `doh.360.cn = server:101.198.198.198` 独立引导；随后确定长期关闭 IPv6（`ipv6 = false`、`ipv6-vif = disabled`）并同步清理末尾 `china_ip_ipv6.conf`，Mac `surge-cli` 重载及双路 DoH 实测正常。
 
@@ -72,13 +74,13 @@ Mac 的微信进程兜底使用 `/Applications/WeChat.app/` 路径前缀，覆�
 
 2026-11-19 双端实测与公开脚本适配：Mac 6.12.0 (12900) 与 iPhone iOS 6.100.0 (4034) 已同步单文件配置（Core 6012000，无 `[Ponte]`，`[Keystore]` 外迁）。Mac 启用 Sukka 4 件套与 iRingo News / TV app，iPhone 启用 Sukka 4 件套与 Youtube (Music) Enhance；Mac 共用 CA（`MITM-iPhone-CA`）真实 HTTPS MITM 重定向验签通过（系统 TLS 验证正常），`169.254.169.254/32` 精准纳入 VIF 路由与前置 `no-resolve,pre-matching` 规则对直连 VIF 与代理端口均已验证生效，同时未触发域名规则额外 DNS 查询。同步更新 `scripts/sync-local-surge.sh`、`scripts/validate-public-config.sh` 与 `scripts/test-dns-sanitization.sh`，补全对 VLESS（UUID / REALITY）与 `external` 节点的脱敏、校验及回归测试。
 
-2026-10-14 历史模块快照（注：自 2026-11-21 起已改为双端共享轻量 `non_ip/reject.conf`）：该历史快照记录时双端均启用 Sukka Always Real IP Plus、URL Redirect (Minimum)、Local DNS Mapping、Enhance Better ADBlock；Mac 另启用 iRingo News，iPhone 另启用 Youtube (Music) Enhance。模块独立管理，可追加规则与 MITM hostname；模板不包含模块启用记录，模块也不等于完整域名广告拦截。
-
 2026-11-01 整理后核验：Mac 6.11.0（12660）、iPhone iOS 6 Beta（4004）的 General、Proxy Group、Rule 内容一致，手机手动策略选择未变化；微信媒体抽样 DIRECT，ChatGPT 与 Apple Intelligence 抽样进入 Intelligence。该结果仅证明代表性规则命中，不证明媒体吞吐或地区解锁。
 
 私有配置使用 iPhone MCP 管理接口，公开同步会移除整组 HTTP API/MCP 设置和全部管理密钥。自建 Mac 连接工具与 USB 转发保存在仓库之外，不随模板发布。该手机构建的热点无线管理端口不可达，已验证热点上网同时通过 USB 转发调用 MCP；临时 External Controller 与热点访问测试项已清理。
 
 2026-10-14 双端现场核验：Mac 6.11.0（12510）、iPhone Beta 5.102.0（3870）均加载单文件；删除 QUIC 引用后分别 44/44、40/40 远程资源就绪。微信媒体 TCP/QUIC 为 DIRECT，AI、Telegram、下载与独立广告代表性匹配正常。Mac 直连 HTTPS 200、AI 探测 204；iPhone DIRECT 200、Proxy/Intelligence 204。临时 USB 管理设置已清理，未发布控制器凭据。
+
+2026-10-14 历史模块快照（注：自 2026-11-21 起已改为双端共享轻量 `non_ip/reject.conf`）：该历史快照记录时双端均启用 Sukka Always Real IP Plus、URL Redirect (Minimum)、Local DNS Mapping、Enhance Better ADBlock；Mac 另启用 iRingo News，iPhone 另启用 Youtube (Music) Enhance。模块独立管理，可追加规则与 MITM hostname；模板不包含模块启用记录，模块也不等于完整域名广告拦截。
 
 Mac 共用 CA 信任与代表性 MITM 请求已验证；旧 Mac CA 已移除，当前 CA 保留。iPhone 系统证书信任开关、应用证书固定未逐项审计。没有新的同视频吞吐对照，也未全量验收所有应用、节点、耗电、网络切换或 iRingo News 界面功能。公开模板的原生语法与合成回归测试不能替代这些业务验收。
 
