@@ -125,16 +125,16 @@ fi
 if ! awk '
   function valid_proxy(line) {
     if (line ~ /= *snell,/) {
-      return line ~ /= *snell, *example\.com, *8388, *psk=YOUR_SNELL_PSK,/
+      return line ~ /= *snell, *example\.com, *8388, *psk *= *YOUR_SNELL_PSK,/
     }
     if (line ~ /= *hysteria2,/) {
-      return line ~ /= *hysteria2, *example\.com, *443, *password=YOUR_PROXY_PASSWORD,.*sni=example\.com/
+      return (line ~ /= *hysteria2, *example\.com, *443, *password *= *YOUR_PROXY_PASSWORD,/ && line ~ /(^|,)[[:space:]]*sni[[:space:]]*=[[:space:]]*example\.com([[:space:]]*(,|$|#))/)
     }
     if (line ~ /= *anytls,/) {
-      return (line ~ /= *anytls, *example\.com, *443, *password=YOUR_PROXY_PASSWORD(,|$|[[:space:]])/ && (line !~ /sni=/ || line ~ /sni=example\.com/))
+      return (line ~ /= *anytls, *example\.com, *443, *password *= *YOUR_PROXY_PASSWORD(,|$|[[:space:]])/ && (line !~ /(^|,)[[:space:]]*sni[[:space:]]*=/ || line ~ /(^|,)[[:space:]]*sni[[:space:]]*=[[:space:]]*example\.com([[:space:]]*(,|$|#))/))
     }
     if (line ~ /= *vless,/) {
-      return line ~ /= *vless, *example\.com, *443, *username=00000000-0000-0000-0000-000000000000,.*sni=example\.com,.*reality-public-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA, *reality-short-id=00000000/
+      return (line ~ /= *vless, *example\.com, *443, *username *= *00000000-0000-0000-0000-000000000000,.*reality-public-key *= *AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA, *reality-short-id *= *00000000/ && line ~ /(^|,)[[:space:]]*sni[[:space:]]*=[[:space:]]*example\.com([[:space:]]*(,|$|#))/)
     }
     if (line ~ /= *external,/) {
       return line ~ /= *external, *exec *= *"\/path\/to\/external-proxy\/start-client\.sh",.*addresses *= *198\.51\.100\.1/

@@ -316,4 +316,13 @@ sed -E '/^HK = smart,/s/policy-priority="([^"]*)", category=节点选择$/catego
 sync_public
 grep -qE '^HK = smart, .*policy-priority="高级:0\.95; 实验性:1\.05" #!MACOS-ONLY$' "$fixture_dir/public/Surge.conf"
 
+awk '
+  { print }
+  /^\[Proxy\]$/ { print "Node-2 = anytls, example.com, 443, password=YOUR_PROXY_PASSWORD, sni = private-sni.invalid" }
+' "$repo_root/Surge.conf" > "$fixture_dir/source/Surge.conf"
+reject 'AnyTLS 带空格的私有 SNI 赋值'
+sync_public
+assert_absent 'private-sni\.invalid'
+grep -q 'Node-2 = anytls, example\.com, 443, password=YOUR_PROXY_PASSWORD, sni=example\.com' "$fixture_dir/public/Surge.conf"
+
 echo '单文件配置、凭据脱敏、失败不覆盖及关键分流回归检查通过'

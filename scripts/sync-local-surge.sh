@@ -56,9 +56,9 @@ sanitize_config() {
       -e '/^# iPhone 管理/d' \
       -e '/^# HTTPS 管理传输/d' \
       -e 's/^# DoH 引导映射：私人 AliDNS$/# DoH 引导映射：阿里公共 DNS/' \
-      -e 's/(psk=)([^,#]*[^,#[:space:]])([[:space:]]*)(,|$|#)/\1YOUR_SNELL_PSK\3\4/g' \
-      -e 's/(password=)([^,#]*[^,#[:space:]])([[:space:]]*)(,|$|#)/\1YOUR_PROXY_PASSWORD\3\4/g' \
-      -e 's/(policy-path=)([^,#]*[^,#[:space:]])([[:space:]]*)(,|$|#)/\1YOUR_SURGE_SUBSCRIPTION_URL\3\4/g' \
+      -e 's/(psk)[[:space:]]*=[[:space:]]*([^,#]*[^,#[:space:]])([[:space:]]*)(,|$|#)/\1=YOUR_SNELL_PSK\3\4/g' \
+      -e 's/(password)[[:space:]]*=[[:space:]]*([^,#]*[^,#[:space:]])([[:space:]]*)(,|$|#)/\1=YOUR_PROXY_PASSWORD\3\4/g' \
+      -e 's/(policy-path)[[:space:]]*=[[:space:]]*([^,#]*[^,#[:space:]])([[:space:]]*)(,|$|#)/\1=YOUR_SURGE_SUBSCRIPTION_URL\3\4/g' \
       -e '/= *smart,/s/(policy-priority[[:space:]]*=[[:space:]]*)([^",[:space:]#][^,#]*[^[:space:],#])([[:space:]]*(,|$|#))/\1"\2"\3/' \
       -e 's#icon-url=https://raw\.githubusercontent\.com/lige47/QuanX-icon-rule/main/icon/06jichang/[^,[:space:]#]*#icon-url=https://raw.githubusercontent.com/Irrucky/Tool/main/Surge/icon/surge_2.png#g' \
       -e 's#https://[A-Za-z0-9.-]+\.alidns\.com/dns-query#https://dns.alidns.com/dns-query#g' \
@@ -73,7 +73,7 @@ sanitize_config() {
       -e 's/(reality-short-id[[:space:]]*=[[:space:]]*)[^,# ]*/reality-short-id=00000000/g' \
       -e 's/(exec[[:space:]]*=[[:space:]]*)"[^"]*"/exec = "\/path\/to\/external-proxy\/start-client.sh"/g' \
       -e 's/(addresses[[:space:]]*=[[:space:]]*)[^,# ]*/addresses = 198.51.100.1/g' \
-      -e 's/(sni=)([^,#]*[^,#[:space:]])([[:space:]]*)(,|$|#)/\1example.com\3\4/g' \
+      -e 's/(,[[:space:]]*sni)[[:space:]]*=[[:space:]]*([^,#]*[^,#[:space:]])([[:space:]]*)(,|$|#)/\1=example.com\3\4/g' \
       -e 's/^[[:space:]]*secret[[:space:]]*=.*/secret = 00000000000000000000000000000000/' |
       awk -v map_file="$alias_map_file" '
         BEGIN {
