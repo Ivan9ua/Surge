@@ -8,7 +8,7 @@
 |---|---|
 | [Surge.conf](Surge.conf) | 唯一主配置：网络、DNS、节点、策略组、分流、Host、MITM 与 IP Rewrite 通用设置 |
 | [wechat.list](wechat.list) | 11 条微信纯域名差量直连规则，配合 `domestic.conf` 在线引用 |
-| [ai-extra.list](ai-extra.list) | 32 条纯域名 AI/Agent 补充规则；与 Sukka AI 配合 |
+| [ai-extra.list](ai-extra.list) | 33 条纯域名 AI/Agent 补充规则；与 Sukka AI 配合 |
 | [AI-EXTRA.md](AI-EXTRA.md) | AI 补充范围、来源、排序与验证边界 |
 | [RULESET-MAINTENANCE.md](RULESET-MAINTENANCE.md) | 2026-11-28 规则集维护、双端核对边界与校验护栏 |
 | [BLOG-RULE-AUDIT.md](BLOG-RULE-AUDIT.md) | 2026-11-28 规则顺序、38 条主规则核对与未验证边界 |

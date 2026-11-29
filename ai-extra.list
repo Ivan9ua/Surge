@@ -1,6 +1,6 @@
 # NAME: AI Extra
-# UPDATED: 2026-11-21
-# TOTAL: 32
+# UPDATED: 2026-11-30
+# TOTAL: 33
 # 与 Sukka AI / Apple Intelligence 配合；引用策略 Intelligence,extended-matching。
 # 仅补 AI 产品域名；不含 IP、ASN、进程、通用登录/支付域和关键词。
 
@@ -33,7 +33,7 @@ DOMAIN-SUFFIX,windsurf.com
 # Agent 产品扩展：仅限定产品域名，不包含所有第三方依赖。
 # Manus：与 Meta Muse 不同，不推断当前公司归属。
 DOMAIN-SUFFIX,manus.im
-DOMAIN,api.manus.ai
+DOMAIN-SUFFIX,manus.ai
 # Genspark
 DOMAIN-SUFFIX,genspark.ai
 # Devin
@@ -48,6 +48,9 @@ DOMAIN-SUFFIX,bolt.new
 # Antigravity / Gemini Code Assist：仅精确主机，绝不扩大到 googleapis.com 整域。
 DOMAIN,jetski-webchannel.googleapis.com
 DOMAIN,cloudaicompanion.googleapis.com
+
+# Google AI 实验区
+DOMAIN-SUFFIX,labs.google
 
 # MCP 与 AI 研发工具
 DOMAIN-SUFFIX,context7.com

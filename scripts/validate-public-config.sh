@@ -246,9 +246,9 @@ grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/global.conf,Proxy,extend
 if ! awk '
   /^[[:space:]]*(#|;|\/\/|$)/ { next }
   { count++; if ($0 !~ /^(DOMAIN|DOMAIN-SUFFIX),[a-z0-9.-]+$/ || seen[$0]++) bad=1 }
-  END { exit (bad || count != 32) }
+  END { exit (bad || count != 33) }
 ' "$scan_root/ai-extra.list"; then
-  fail "AI 补充应为32条不重复的纯域名规则"
+  fail "AI 补充应为33条不重复的纯域名规则"
 fi
 if grep -Eq '^DOMAIN(-SUFFIX)?,(copilot-proxy\.githubusercontent\.com|origin-tracker\.githubusercontent\.com|oaiusercontent\.com)$' "$scan_root/ai-extra.list"; then
   fail "AI 补充含已被前置 domainset/cdn.conf 完全遮蔽的死规则"
@@ -261,7 +261,9 @@ for ai_domain in \
   'DOMAIN-SUFFIX,metaaivm.com' \
   'DOMAIN-SUFFIX,copilot.microsoft.com' \
   'DOMAIN-SUFFIX,githubcopilot.com' \
+  'DOMAIN-SUFFIX,manus.ai' \
   'DOMAIN,jetski-webchannel.googleapis.com' \
+  'DOMAIN-SUFFIX,labs.google' \
   'DOMAIN-SUFFIX,context7.com' \
   'DOMAIN-SUFFIX,perplexity.com' \
   'DOMAIN-SUFFIX,huggingface.co'; do
