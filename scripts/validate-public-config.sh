@@ -277,6 +277,9 @@ fi
 if ! grep -qE '^encrypted-dns-server[[:space:]]*=.*https://doh\.360\.cn/dns-query' "$scan_root/Surge.conf"; then
   fail "encrypted-dns-server 缺少优选独立副 DoH (https://doh.360.cn/dns-query)"
 fi
+if grep -qE '^encrypted-dns-server[[:space:]]*=.*https://[^,[:space:]#]+/dns-query/[^,[:space:]#]+' "$scan_root/Surge.conf"; then
+  fail "发现含路径令牌的私有 DoH 地址"
+fi
 grep -qFx 'doh.360.cn = server:101.198.198.198' "$scan_root/Surge.conf" || fail "Surge.conf 缺少 doh.360.cn 引导映射"
 if grep -E '^always-real-ip[[:space:]]*=.*(^|,[[:space:]]*)(musicapi\.taihe\.com|mdn\.open\.wo\.cn)([[:space:]]*,|$)' "$scan_root/Surge.conf" >/dev/null; then
   fail "always-real-ip 仍残留已验证 NXDOMAIN 的失效域名"
@@ -383,6 +386,7 @@ if grep -qE '^DOMAIN,sg(minor)?short\.wechat\.com,' "$scan_root/Surge.conf"; the
 fi
 ordered_routes=(
   'DOMAIN,metadata.google.internal' 'IP-CIDR,169.254.169.254/32'
+  'List/non_ip/lan.conf'
   'List/domainset/cdn.conf' 'List/non_ip/cdn.conf'
   'List/non_ip/stream.conf' 'List/non_ip/telegram.conf'
   'List/domainset/apple_cdn.conf' 'List/non_ip/microsoft_cdn.conf'
@@ -392,7 +396,7 @@ ordered_routes=(
   'List/non_ip/apple_cn.conf' 'List/non_ip/apple_services.conf' 'List/non_ip/microsoft.conf'
   'List/non_ip/global.conf'
   'wechat.list' 'List/non_ip/neteasemusic.conf'
-  'List/non_ip/domestic.conf' 'List/non_ip/direct.conf' 'List/non_ip/lan.conf'
+  'List/non_ip/domestic.conf' 'List/non_ip/direct.conf'
   'List/ip/reject.conf' 'List/ip/telegram.conf' 'List/ip/stream.conf' 'List/ip/ai.conf'
   'List/ip/neteasemusic.conf' 'PROCESS-NAME,/Applications/WeChat.app/,'
   'List/ip/lan.conf' 'List/ip/domestic.conf' 'List/ip/china_ip.conf'
