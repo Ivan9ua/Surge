@@ -70,6 +70,13 @@ grep -q '^encrypted-dns-server = .*https://dns.alidns.com/dns-query' "$fixture_d
 grep -q '^dns.alidns.com = 223.5.5.5, 223.6.6.6' "$fixture_dir/public/Surge.conf"
 assert_absent 'test-account'
 
+mutate 's#^encrypted-dns-server = .*#&, https://private-doh.invalid/dns-query/SYNTHETIC_DOH_TOKEN#'
+reject '含路径令牌的私有 DoH'
+grep -q '含路径令牌的私有 DoH 地址' "$fixture_dir/result.log"
+sync_public
+assert_absent 'private-doh\.invalid|SYNTHETIC_DOH_TOKEN'
+grep -q '^encrypted-dns-server = https://dns\.alidns\.com/dns-query, https://doh\.360\.cn/dns-query$' "$fixture_dir/public/Surge.conf"
+
 awk '
   /^\[Proxy\]$/ { print "[Ponte]"; print "server-proxy-name= private-relay"; print ""; print; next }
   { print }
@@ -90,7 +97,7 @@ sed -E \
 reject 'VLESS 真实地址、UUID 或 REALITY 凭据'
 sync_public
 assert_absent 'private-(vless|sni)\.invalid|11111111-2222|SYNTHETIC_REALITY|abcd1234|Private-VLESS-A|Private-VLESS-B'
-grep -q 'VLESS-1 = vless, example\.com, 443, username=00000000-0000-0000-0000-000000000000, sni=example\.com, flow=xtls-rprx-vision, reality-public-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA, reality-short-id=00000000' "$fixture_dir/public/Surge.conf"
+grep -qE 'VLESS-1 = vless, example\.com, 443, username=00000000-0000-0000-0000-000000000000, (underlying-proxy=HK, )?sni=example\.com, flow=xtls-rprx-vision, reality-public-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA, reality-short-id=00000000' "$fixture_dir/public/Surge.conf"
 
 mutate 's#reality-public-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA#reality-public-key=SYNTHETIC_LEAKED_KEY#'
 reject '被占位 UUID 掩盖的 REALITY 公钥'

@@ -54,7 +54,8 @@ sanitize_config() {
       -e '/^[[:space:]]*(ca-p12|ca-passphrase|ca-keystore-name)[[:space:]]*=/d' \
       -e '/^[[:space:]]*((#|;|\/\/)[[:space:]]*)?(private-key|http-api(-mcp|-tls|-web-dashboard)?|external-controller-access|wifi-access-password|http-listen|socks5-listen|wifi-access-http-auth)[[:space:]]*=/Id' \
       -e '/^# iPhone 管理/d' \
-      -e '/^# HTTPS 管理传输/d' \
+      -e '/^# HTTPS (管理传输|与 MCP 管理)/d' \
+      -e '/^# CA 证书/d' \
       -e 's/^# DoH 引导映射：私人 AliDNS$/# DoH 引导映射：阿里公共 DNS/' \
       -e 's/(psk)[[:space:]]*=[[:space:]]*([^,#]*[^,#[:space:]])([[:space:]]*)(,|$|#)/\1=YOUR_SNELL_PSK\3\4/g' \
       -e 's/(password)[[:space:]]*=[[:space:]]*([^,#]*[^,#[:space:]])([[:space:]]*)(,|$|#)/\1=YOUR_PROXY_PASSWORD\3\4/g' \
@@ -62,6 +63,8 @@ sanitize_config() {
       -e '/= *smart,/s/(policy-priority[[:space:]]*=[[:space:]]*)([^",[:space:]#][^,#]*[^[:space:],#])([[:space:]]*(,|$|#))/\1"\2"\3/' \
       -e 's#icon-url=https://raw\.githubusercontent\.com/lige47/QuanX-icon-rule/main/icon/06jichang/[^,[:space:]#]*#icon-url=https://raw.githubusercontent.com/Irrucky/Tool/main/Surge/icon/surge_2.png#g' \
       -e 's#https://[A-Za-z0-9.-]+\.alidns\.com/dns-query#https://dns.alidns.com/dns-query#g' \
+      -e '/^[[:space:]]*encrypted-dns-server[[:space:]]*=/s#,[[:space:]]*https://[^,[:space:]#]+/dns-query/[^,[:space:]#]+##g' \
+      -e '/^[[:space:]]*encrypted-dns-server[[:space:]]*=/s#(encrypted-dns-server[[:space:]]*=[[:space:]]*)https://[^,[:space:]#]+/dns-query/[^,[:space:]#]+(,[[:space:]]*)?#\1#g' \
       -e 's/^[[:space:]]*[A-Za-z0-9.-]+\.alidns\.com([[:space:]]*=)/dns.alidns.com\1/g' \
       -e 's/^[[:space:]]*server-proxy-name[[:space:]]*=.*/server-proxy-name= Hysteria/g' \
       -e 's/(= *snell, *)[^,]+, *[^,]+,/\1example.com, 8388,/g' \
