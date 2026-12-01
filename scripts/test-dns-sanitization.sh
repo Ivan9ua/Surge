@@ -69,6 +69,10 @@ sync_public
 grep -q '^encrypted-dns-server = .*https://dns.alidns.com/dns-query' "$fixture_dir/public/Surge.conf"
 grep -q '^dns.alidns.com = 223.5.5.5, 223.6.6.6' "$fixture_dir/public/Surge.conf"
 assert_absent 'test-account'
+if grep -qE '^doh\.360\.cn[[:space:]]*=' "$fixture_dir/public/Surge.conf"; then
+  echo '错误：同步重新加入了源配置已移除的 360 DoH 引导映射' >&2
+  exit 1
+fi
 
 mutate 's#^encrypted-dns-server = .*#&, https://private-doh.invalid/dns-query/SYNTHETIC_DOH_TOKEN#'
 reject '含路径令牌的私有 DoH'
@@ -227,7 +231,6 @@ for mutation in \
   's#^HK = smart, #HK = smart, VLESS-3, #' \
   's#^encrypted-dns-server = .*#&, https://120.53.53.53/dns-query#' \
   's#https://doh\.360\.cn/dns-query#https://1.12.12.12/dns-query#' \
-  '/^doh\.360\.cn = server:101\.198\.198\.198$/d' \
   's#music\.taihe\.com,#musicapi.taihe.com, music.taihe.com,#' \
   '/^PROCESS-NAME,\/Applications\/WeChat\.app\/,/d' \
   's|RULE-SET,https://ruleset.skk.moe/List/non_ip/reject.conf,REJECT,extended-matching|RULE-SET,https://ruleset.skk.moe/List/non_ip/reject.conf,REJECT,extended-matching #!MACOS-ONLY|' \
