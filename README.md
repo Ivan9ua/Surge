@@ -1,6 +1,6 @@
 # Surge 双端单文件配置
 
-个人 Surge Mac / iPhone 公开脱敏模板。更新：2026-11-28，完成 `VLESS-3` 策略防环移除、4 项规则 `,extended-matching` 与专项 IP `,no-resolve` 恢复、Mac 微信兜底置回国内 IP 前、`dns-server` `system` 前置及校验/脱敏脚本加固，并同步双端规则与维护文档。不发布真实节点、订阅、个人 DNS 标识、管理密钥或证书，也不将模板视为当前设备完整运行态。
+个人 Surge Mac / iPhone 公开脱敏模板。更新：2026-12-01，配合纯增强模式将 `captive.apple.com` 等 6 个敏感域名从 `skip-proxy` 迁入 `always-real-ip`、`skip-proxy` 精简为标准私网段与 `localhost`/`*.local`，并同步检验脚本与维护文档。不发布真实节点、订阅、个人 DNS 标识、管理密钥或证书，也不将模板视为当前设备完整运行态。
 
 ## 文件与使用
 
@@ -35,12 +35,12 @@
 - Apple/Microsoft 国内 CDN、Apple 中国区、微信、网易云音乐、国内与内网走直连。三个 Sukka IP 查询 API 随 `global.conf` 走 `Proxy`（若遇少数机场节点 `TLS EOF`，按正常出口体检暴露或剔除异常节点）。
 - 除 `lan.conf` 与末尾允许解析的国内 IP 段外，全部主要域名/规则集（含 `reject-drop`、CDN、流媒体、Telegram、Apple/Microsoft 国内 CDN、`dl.wechat.com`、下载、AI、`captive.apple.com`、Apple 中国区与服务、Microsoft、海外、微信差量、网易云音乐、通用国内与直连）统一启用 `extended-matching`。
 - 广告 IP 与全部专项 IP 规则（`reject`、`telegram`、`stream`、`ai`、`neteasemusic`）均使用 `no-resolve`。Mac 微信进程规则位于专项 IP（`ip/neteasemusic`）之后、内网/国内 IP（`ip/lan`–`china_ip`）之前；仅末尾内网/国内 IP 允许 DNS 解析，解析失败由 `FINAL,Proxy,dns-failed` 兜底。
-- DoH 上游保留公共/私人阿里 DNS + 跨厂商 360 公共 DoH（`https://doh.360.cn/dns-query`，已将触发限流 `429` 的腾讯 `1.12.12.12` 彻底替换）。`always-real-ip` 已剔除 `musicapi.taihe.com` 与 `mdn.open.wo.cn` 两条无解析死域，并将 `*.126.net` 精准收窄为 `*.music.126.net`；`skip-proxy` 移除 Enhanced Mode 下不再需要的 5 段历史公网 CIDR（`162.14.0.0/16`、`211.99.96.0/19`、`162.159.192/193/195.0/24`），保留内网段与国内银联/App 例外。
+- DoH 上游保留公共/私人阿里 DNS + 跨厂商 360 公共 DoH（`https://doh.360.cn/dns-query`，已将触发限流 `429` 的腾讯 `1.12.12.12` 彻底替换）。`always-real-ip` 已剔除 `musicapi.taihe.com` 与 `mdn.open.wo.cn` 两条无解析死域、将 `*.126.net` 收窄为 `*.music.126.net`，并纳入纯增强模式下敏感的 `captive.apple.com` 及国内出行/运营商/银行域名；`skip-proxy` 精简为标准私网 CIDR 与 `localhost`、`*.local`。
 - 当前已长期关闭 IPv6（`ipv6=false`、`ipv6-vif=disabled`），并移除冗余的 `china_ip_ipv6.conf`，避免双栈 `AAAA` 并发查询与冷解析尾延迟；不宣称可单独解决特定运营商或下载限速问题。
 - 全局测试统一使用纯 HTTP `proxy-test-url`（各节点不再单独覆写 HTTPS `test-url`，避免同一 `smart` 组内“热 TLS 二次请求 vs 冷 HTTP”计分不对称），且保持省略 VLESS `client-fingerprint` 与 `ecn`（默认 `auto`）及不启用 `ech-config`；延迟不等于吞吐。地区与机场订阅同属 `节点选择` 分类。
 - 策略组依次为 Proxy、Intelligence、Stream、Telegram、Apple、Microsoft、HK、TW、JP、SG、US、Subscription。5 个地区 `smart` 组为 `HK`、`TW`、`JP`、`SG`、`US`；`Intelligence` 组仅选 `US`、`TW`、`JP`、`SG` 及直连 VLESS 节点（不含 `HK`），`Stream` 与 `Telegram` 为独立 `select` 组（成员含 5 个地区及 `VLESS-1`/`VLESS-2`），`Proxy` 额外包含 `VLESS-3`。`VLESS-3`（`underlying-proxy=HK`）仅挂在 `Proxy` 下，严禁放回 `HK` 组以免形成自环依赖。
 - DNS 劫持仅配置 `8.8.8.8:53`、`8.8.4.4:53`；主配置 `[Host]` 保留阿里 DoH 引导（公开版使用 `dns.alidns.com = 223.5.5.5, 223.6.6.6`）。启用 Sukka Local DNS Mapping 的设备由模块提供 360 DoH 引导及按域名指定解析器的映射。未启用模块时，360 DoH 域名由传统 DNS 引导解析。传统 DNS 将 `system` 置于首位（`dns-server = system, 223.5.5.5, 119.29.29.29`），避免公网 DNS `NXDOMAIN` 截断内网 Split-DNS，并开启 `read-etc-hosts`（Mac）。
-- `[General]` 通过 `tun-included-routes = 169.254.169.254/32` 配合 `[IP Rewrite]`（`169.254.169.254 = reject`）及前置 `IP-CIDR,169.254.169.254/32,REJECT-NO-DROP,no-resolve,pre-matching` 完成云元数据探测双层阻断；保留 `skip-proxy`、`always-real-ip`（含多级 `time.*.apple.com`）、网易云、`hostname-disabled`。
+- `[General]` 通过 `tun-included-routes = 169.254.169.254/32` 配合 `[IP Rewrite]`（`169.254.169.254 = reject`）及前置 `IP-CIDR,169.254.169.254/32,REJECT-NO-DROP,no-resolve,pre-matching` 完成云元数据探测双层阻断；保留标准私网 `skip-proxy`、扩展后的 `always-real-ip`（含多级 `time.*.apple.com` 与认证/银联域名）、网易云、`hostname-disabled`。
 
 ## 微信与 QUIC
 
@@ -53,6 +53,8 @@ Mac 的微信进程兜底使用 `/Applications/WeChat.app/` 路径前缀，位�
 此前用户反馈的局部 UDP 拒绝、SG 出口及 Wi-Fi/热点对照均未明显改善慢视频，未证明硬拒绝有稳定收益，因此彻底清理不再保留。用户近期反馈 iPhone 视频已明显改善，但不能将改善归因于删除规则。若未来确有实测必要，仅在独立新规则分支中验证，不恢复未经验证的宽泛拦截。
 
 ## 模块与验证
+
+2026-12-01 纯增强模式实机排查与 `always-real-ip` 收敛（Mac `6.13.0 (12960)` / Core `6013000`，仅开启增强模式、关闭系统代理）：确认 VIF 与双路 DoH（`61 ms` / `125 ms`）及全部 VLESS 探测正常、`0` 次真实 DoH `429` 或代理/规则报错；随后将纯增强模式下不再受 `skip-proxy` 保护的 6 个敏感域名（`captive.apple.com`、`passenger.t3go.cn`、`*.ccb.com`、`wxh.wo.cn`、`*.abcchina.com`、`*.abcchina.com.cn`）迁入 `always-real-ip`（叠加模块后有效 `78` 项），并将 `skip-proxy` 精简为标准私网 CIDR 与 `localhost`、`*.local`（`10` 项）；Mac `surge-cli --check` / `reload` 及有效配置核验通过（iPhone 端待下次重载确认）。
 
 2026-11-28 EGM 全量审计与配置脚本修复（Mac `6.13.0 (12950)` / Core `6013000`）：将 `VLESS-3`（`underlying-proxy=HK`）移出 `HK` Smart 组消除策略图自环并在本地与同步脚本中统一 `policy-priority="..."` 双引号格式；为 `non_ip/reject-drop.conf`、`domainset/apple_cdn.conf`、`non_ip/microsoft_cdn.conf`、`non_ip/apple_cn.conf` 恢复 `,extended-matching`；为 `ip/telegram.conf`、`ip/stream.conf`、`ip/ai.conf`、`ip/neteasemusic.conf` 恢复 `,no-resolve` 并将 Mac 微信 `/Applications/WeChat.app/` 下移至 `ip/neteasemusic.conf` 之后、国内 IP 之前；将 `dns-server` 调整为 `system, 223.5.5.5, 119.29.29.29`；保留因 `USER-AGENT` 命中而维持的 `non_ip/neteasemusic.conf`。同步修补 `validate-public-config.sh` 与 `sync-local-surge.sh`（防环检查、`#` 截断与行尾标签边界修复、`anytls` 校验统一、移除无用的 Quantumult X 脚本 `scripts/geo-node-info.js`）。Mac `surge-cli --check` / `reload` 及 `rule explain` 实测裸 IP+SNI 命中与无提前 DNS 查询均通过；iPhone 端重载、NE 内存与模块状态本轮未从 Mac 端实机核验。
 
@@ -90,8 +92,10 @@ Mac 共用 CA 信任与代表性 MITM 请求已验证；旧 Mac CA 已移除，�
 bash scripts/sync-local-surge.sh "/path/to/private/Surge" --apply
 bash scripts/validate-public-config.sh
 bash scripts/test-dns-sanitization.sh
-bash scripts/validate-public-config.sh --history-ref HEAD
+bash scripts/validate-public-config.sh --history
 ```
+
+`--history` 检查本地可达引用。仅需检查某一引用时，可用 `--history-ref HEAD` 或替换为指定引用。
 
 脚本要求源目录存在独立完整的 Surge.conf，先临时脱敏及校验，再覆盖公开模板；缺少源文件或校验失败即停止。私有节点名与订阅策略组名通过仅保存在本机的 `$HOME/.config/surge-public-sync/aliases.map`（或 `SURGE_ALIAS_MAP`）映射为公开白名单别名，绝不写入公开仓库。在线规则文件（`wechat.list`、`ai-extra.list`）保留仓库版本，已弃用的 `quic-reject.list` 禁止重新入库，不从私有目录或历史备份隐式复制。不要直接复制私有配置，也不要在仓库填写生产凭据。
 

@@ -5,7 +5,7 @@
 ## 提交前检查
 
 ```bash
-bash -n scripts/*.sh
+(for script in scripts/*.sh; do bash -n "$script" || exit 1; done)
 bash scripts/validate-public-config.sh --history
 bash scripts/test-dns-sanitization.sh
 surge-cli --check Surge.conf

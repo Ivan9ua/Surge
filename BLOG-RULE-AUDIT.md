@@ -1,6 +1,6 @@
 # 配置核对记录
 
-更新：2026-11-28。以当前单文件 [Surge.conf](Surge.conf) 与双端 Core `6013000` 核对结果为准。参考：[Sukka 排序](https://blog.skk.moe/post/i-have-my-unique-surge-setup/)、[首条命中语义](https://manual.nssurge.com/rules/overview.html)。
+更新：2026-12-01。以当前单文件 [Surge.conf](Surge.conf) 与双端 Core `6013000` 核对结果为准。参考：[Sukka 排序](https://blog.skk.moe/post/i-have-my-unique-surge-setup/)、[首条命中语义](https://manual.nssurge.com/rules/overview.html)。
 
 ## 规则数量与平台隔离
 
@@ -24,11 +24,11 @@
 | 35–37 | 内网和国内 IP | `DIRECT`，允许 DNS 解析 | 双端 |
 | 38 | `FINAL` | `Proxy,dns-failed` | 双端 |
 
-## 参数取舍与近期精简（2026-11-19 ~ 2026-11-28）
+## 参数取舍与近期精简（2026-11-19 ~ 2026-12-01）
 
 - **网络与 DNS**：长期关闭 IPv6（`ipv6 = false`、`ipv6-vif = disabled`）并移除 `china_ip_ipv6.conf`，消除双栈 `AAAA` 并发查询与冷解析尾延迟；保留 `udp-priority = false`。传统 DNS 将 `system` 置于首位（`dns-server = system, 223.5.5.5, 119.29.29.29`），避免公网 DNS 提前返回 `NXDOMAIN` 截断内网 Split-DNS；开启 `read-etc-hosts = true`（仅 Mac 生效）。DoH 演进为阿里 DNS + 跨厂商 360 公共 DoH（`https://doh.360.cn/dns-query`，显式引导由 Sukka Local DNS Mapping 模块提供；彻底下线易在并发下触发 `429` 的 `120.53.53.53` 与 `1.12.12.12`）。
 - **节点与测速口径**：全组统一使用全局纯 HTTP `proxy-test-url`（不给单节点额外配置 `https://` `test-url`，防止热 TLS 二次请求计分不对称）；保持省略 VLESS `client-fingerprint` 与 `ecn`（默认 `auto`，兼容 `6.13.0` 原生 `apple-26` 与自适应 ECN），不用 `ech-config`（与 REALITY 互斥）。新增中转节点 `VLESS-3`（`underlying-proxy=HK`）仅置于 `Proxy` 组，严禁放入被其依赖的 `HK` 组以免形成自环。
-- **`always-real-ip` 与 `skip-proxy`**：`always-real-ip` 移除两条 NXDOMAIN 死域（`musicapi.taihe.com`、`mdn.open.wo.cn`）与四个宽泛微信后缀，并将 `*.126.net` 收窄为 `*.music.126.net`；`skip-proxy` 移除 Enhanced Mode 下无需保留的 5 段历史公网 CIDR。
+- **`always-real-ip` 与 `skip-proxy`**：`always-real-ip` 移除两条 NXDOMAIN 死域（`musicapi.taihe.com`、`mdn.open.wo.cn`）与四个宽泛微信后缀、将 `*.126.net` 收窄为 `*.music.126.net`，并迁入纯增强模式下敏感的 6 个认证/出行/银行域名（`captive.apple.com`、`passenger.t3go.cn`、`*.ccb.com`、`wxh.wo.cn`、`*.abcchina.com`、`*.abcchina.com.cn`）；`skip-proxy` 移除 5 段历史公网 CIDR 与已迁移域名，精简为标准私网段与 `localhost`、`*.local`。
 - **云元数据双层拦截**：`tun-included-routes = 169.254.169.254/32` 配合 `[IP Rewrite]`（`169.254.169.254 = reject`）及顶部两条 `pre-matching` 规则共同阻断探测，且不触发额外 DNS 解析。
 - **QUIC 与微信规则**：彻底撤回四条内联 UDP 443 硬拒绝并删除仓库中已弃用的 `quic-reject.list`；`wechat.list` 按 Sukka 差量原则瘦身至 11 条纯域名规则；`ai-extra.list` 剔除 3 条被 `domainset/cdn.conf` 遮蔽条目后保持 32 条；`non_ip/neteasemusic.conf` 因实测仍有 `USER-AGENT` 命中继续保留。
 - **Smart 权重与策略组**：`HK` / `TW` / `JP` / `SG` / `US` 统一为显式加引号的 `policy-priority="..."`；公开模板订阅组统一脱敏为 `Subscription` 并替换中性图标，`[Proxy]` 与订阅策略组采用外置 `aliases.map` + 公开白名单校验。
@@ -43,6 +43,7 @@
 
 ## 已验证结果与未验证边界
 
+- **2026-12-01 纯增强模式收敛验证（Mac `6.13.0 Build 12960` / Core `6013000`）**：在仅开启增强模式、关闭系统代理的运行态下完成全量日志与连通性排查（零 DoH `429`/MITM/规则/代理错误），并将 `captive.apple.com` 等 6 个纯增强模式敏感域名从 `skip-proxy` 迁入 `always-real-ip`；Mac `surge-cli --check` / `reload` 及有效配置转储确认 `78` 项 `always-real-ip` 与 `10` 项 `skip-proxy` 生效。
 - **2026-11-28 EGM 全量审计后修复（Mac `6.13.0 Build 12950` / Core `6013000`）**：将 `VLESS-3` 移出 `HK` 组消除策略图自环（验证 `HK` 组不再含 `VLESS-3`），恢复 `non_ip/reject-drop` / `apple_cdn` / `microsoft_cdn` / `apple_cn` 的 `,extended-matching` 及 4 条专项 IP 规则的 `,no-resolve`，下移 `/Applications/WeChat.app/` 至 `ip/neteasemusic.conf` 之后并将 `dns-server` 首项切回 `system`。Mac `surge-cli --check` / `reload` 通过，`rule explain` 实测裸 IP + SNI（`beacon.qq.com`、`telemetry.mozilla.org`、`data.grammarly.com` 命中 `REJECT-DROP`，`mesu.apple.com`、`res.cdn.office.net`、`cn.apple.com` 命中 `DIRECT`）与无效域名（至 `lan.conf` 才触发本地 DNS）全部符合预期。
 - **2026-11-24 多日审计与 DNS/Smart/IPv6 调优（Mac `6.13.0 Build 12920` / iPhone `6.100.0 Build 4042`）**：验证 `12920` 用户态 `Network.framework` 栈（`tfo_heuristics_disable` 归零、`ECN` 自适应启用且零报错）与多日准确分流；移除 VLESS 单点 HTTPS `test-url` 覆写、将副 DoH 切换为 `https://doh.360.cn/dns-query`，随后确定长期关闭 IPv6（`ipv6 = false`、`ipv6-vif = disabled`）并移除 `china_ip_ipv6.conf`，Mac `surge-cli reload` 与 `diagnostics` 实测双路 DoH 全部健康。
 - **2026-11-21 双端连续运行复核**：Mac `6.13.0` 与 iPhone `6.100.0`（Core `6013000`）外部规则集全部就绪，DoH 高频 429 消除；Mac `surge-cli rule explain` 与 iPhone 实测已验证裸 IP + SNI 命中 `reject-drop.conf` 与 `global.conf`、`dl.wechat.com` / `sgshort.wechat.com` / `mmbiz.qpic.cn` 命中 `DIRECT`、微信 HTTPDNS 与朋友圈广告域前置命中 `REJECT`，iPhone 扩展内存维持约 24 MB 区间。

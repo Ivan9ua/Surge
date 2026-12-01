@@ -216,6 +216,10 @@ for mutation in \
   's#non_ip/reject-drop\.conf,REJECT-DROP,pre-matching,extended-matching#non_ip/reject-drop.conf,REJECT-DROP,pre-matching#' \
   's#non_ip/global\.conf,Proxy,extended-matching#non_ip/global.conf,Proxy#' \
   's#\*\.music\.126\.net#*.126.net#' \
+  's#, captive\.apple\.com, #, #' \
+  's#, \*\.ccb\.com, #, #' \
+  's#\*\.local$#*.local, captive.apple.com#' \
+  's#\*\.local$#*.local, *.abcchina.com#' \
   's#100\.64\.0\.0/10,#100.64.0.0/10, 162.14.0.0/16,#' \
   's#domainset/apple_cdn.conf,DIRECT,extended-matching#domainset/apple_cdn.conf,DIRECT#' \
   's#domainset/apple_cdn.conf,DIRECT,extended-matching#domainset/apple_cdn.conf,Proxy,extended-matching#' \
