@@ -289,6 +289,16 @@ grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/neteasemusic.conf,DIRECT
 if grep -E '^always-real-ip[[:space:]]*=.*(^|,[[:space:]]*)\*\.126\.net([[:space:]]*,|$)' "$scan_root/Surge.conf" >/dev/null || ! grep -E '^always-real-ip[[:space:]]*=.*(^|,[[:space:]]*)\*\.music\.126\.net([[:space:]]*,|$)' "$scan_root/Surge.conf" >/dev/null; then
   fail "always-real-ip 须收窄为 *.music.126.net（禁止泛写 *.126.net）"
 fi
+for real_ip_domain in 'captive.apple.com' 'passenger.t3go.cn' '*.ccb.com' 'wxh.wo.cn' '*.abcchina.com' '*.abcchina.com.cn'; do
+  real_ip_escaped="${real_ip_domain//./\\.}"
+  real_ip_escaped="${real_ip_escaped//\*/\\*}"
+  if ! grep -E "^always-real-ip[[:space:]]*=.*(^|,[[:space:]]*)${real_ip_escaped}([[:space:]]*,|$)" "$scan_root/Surge.conf" >/dev/null; then
+    fail "always-real-ip 缺少纯增强模式敏感域名: $real_ip_domain"
+  fi
+  if grep -E "^skip-proxy[[:space:]]*=.*(^|,[[:space:]]*)${real_ip_escaped}([[:space:]]*,|$)" "$scan_root/Surge.conf" >/dev/null; then
+    fail "skip-proxy 仍残留已迁入 always-real-ip 的域名: $real_ip_domain"
+  fi
+done
 if grep -E '^skip-proxy[[:space:]]*=.*(162\.14\.0\.0/16|211\.99\.96\.0/19|162\.159\.19[235]\.0/24)' "$scan_root/Surge.conf" >/dev/null; then
   fail "skip-proxy 仍残留已清理的历史公网 CIDR"
 fi
