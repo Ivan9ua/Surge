@@ -282,7 +282,6 @@ fi
 if grep -qE '^encrypted-dns-server[[:space:]]*=.*https://[^,[:space:]#]+/dns-query/[^,[:space:]#]+' "$scan_root/Surge.conf"; then
   fail "发现含路径令牌的私有 DoH 地址"
 fi
-grep -qFx 'doh.360.cn = server:101.198.198.198' "$scan_root/Surge.conf" || fail "Surge.conf 缺少 doh.360.cn 引导映射"
 if grep -E '^always-real-ip[[:space:]]*=.*(^|,[[:space:]]*)(musicapi\.taihe\.com|mdn\.open\.wo\.cn)([[:space:]]*,|$)' "$scan_root/Surge.conf" >/dev/null; then
   fail "always-real-ip 仍残留已验证 NXDOMAIN 的失效域名"
 fi

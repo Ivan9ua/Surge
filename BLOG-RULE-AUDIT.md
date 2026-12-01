@@ -26,7 +26,7 @@
 
 ## 参数取舍与近期精简（2026-11-19 ~ 2026-11-28）
 
-- **网络与 DNS**：长期关闭 IPv6（`ipv6 = false`、`ipv6-vif = disabled`）并移除 `china_ip_ipv6.conf`，消除双栈 `AAAA` 并发查询与冷解析尾延迟；保留 `udp-priority = false`。传统 DNS 将 `system` 置于首位（`dns-server = system, 223.5.5.5, 119.29.29.29`），避免公网 DNS 提前返回 `NXDOMAIN` 截断内网 Split-DNS；开启 `read-etc-hosts = true`（仅 Mac 生效）。DoH 演进为阿里 DNS + 跨厂商 360 公共 DoH（`https://doh.360.cn/dns-query`，配 `[Host]` `doh.360.cn = server:101.198.198.198` 引导；彻底下线易在并发下触发 `429` 的 `120.53.53.53` 与 `1.12.12.12`）。
+- **网络与 DNS**：长期关闭 IPv6（`ipv6 = false`、`ipv6-vif = disabled`）并移除 `china_ip_ipv6.conf`，消除双栈 `AAAA` 并发查询与冷解析尾延迟；保留 `udp-priority = false`。传统 DNS 将 `system` 置于首位（`dns-server = system, 223.5.5.5, 119.29.29.29`），避免公网 DNS 提前返回 `NXDOMAIN` 截断内网 Split-DNS；开启 `read-etc-hosts = true`（仅 Mac 生效）。DoH 演进为阿里 DNS + 跨厂商 360 公共 DoH（`https://doh.360.cn/dns-query`，显式引导由 Sukka Local DNS Mapping 模块提供；彻底下线易在并发下触发 `429` 的 `120.53.53.53` 与 `1.12.12.12`）。
 - **节点与测速口径**：全组统一使用全局纯 HTTP `proxy-test-url`（不给单节点额外配置 `https://` `test-url`，防止热 TLS 二次请求计分不对称）；保持省略 VLESS `client-fingerprint` 与 `ecn`（默认 `auto`，兼容 `6.13.0` 原生 `apple-26` 与自适应 ECN），不用 `ech-config`（与 REALITY 互斥）。新增中转节点 `VLESS-3`（`underlying-proxy=HK`）仅置于 `Proxy` 组，严禁放入被其依赖的 `HK` 组以免形成自环。
 - **`always-real-ip` 与 `skip-proxy`**：`always-real-ip` 移除两条 NXDOMAIN 死域（`musicapi.taihe.com`、`mdn.open.wo.cn`）与四个宽泛微信后缀，并将 `*.126.net` 收窄为 `*.music.126.net`；`skip-proxy` 移除 Enhanced Mode 下无需保留的 5 段历史公网 CIDR。
 - **云元数据双层拦截**：`tun-included-routes = 169.254.169.254/32` 配合 `[IP Rewrite]`（`169.254.169.254 = reject`）及顶部两条 `pre-matching` 规则共同阻断探测，且不触发额外 DNS 解析。

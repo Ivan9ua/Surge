@@ -39,7 +39,7 @@
 - 当前已长期关闭 IPv6（`ipv6=false`、`ipv6-vif=disabled`），并移除冗余的 `china_ip_ipv6.conf`，避免双栈 `AAAA` 并发查询与冷解析尾延迟；不宣称可单独解决特定运营商或下载限速问题。
 - 全局测试统一使用纯 HTTP `proxy-test-url`（各节点不再单独覆写 HTTPS `test-url`，避免同一 `smart` 组内“热 TLS 二次请求 vs 冷 HTTP”计分不对称），且保持省略 VLESS `client-fingerprint` 与 `ecn`（默认 `auto`）及不启用 `ech-config`；延迟不等于吞吐。地区与机场订阅同属 `节点选择` 分类。
 - 策略组依次为 Proxy、Intelligence、Stream、Telegram、Apple、Microsoft、HK、TW、JP、SG、US、Subscription。5 个地区 `smart` 组为 `HK`、`TW`、`JP`、`SG`、`US`；`Intelligence` 组仅选 `US`、`TW`、`JP`、`SG` 及直连 VLESS 节点（不含 `HK`），`Stream` 与 `Telegram` 为独立 `select` 组（成员含 5 个地区及 `VLESS-1`/`VLESS-2`），`Proxy` 额外包含 `VLESS-3`。`VLESS-3`（`underlying-proxy=HK`）仅挂在 `Proxy` 下，严禁放回 `HK` 组以免形成自环依赖。
-- DNS 劫持仅配置 `8.8.8.8:53`、`8.8.4.4:53`；主配置 `[Host]` 保留 DoH 独立引导映射（公开版使用 `dns.alidns.com = 223.5.5.5, 223.6.6.6` 与 `doh.360.cn = server:101.198.198.198`），设备启用的 Local DNS Mapping 模块另行提供国内规则分流映射。传统 DNS 将 `system` 置于首位（`dns-server = system, 223.5.5.5, 119.29.29.29`），避免公网 DNS `NXDOMAIN` 截断内网 Split-DNS，并开启 `read-etc-hosts`（Mac）。
+- DNS 劫持仅配置 `8.8.8.8:53`、`8.8.4.4:53`；主配置 `[Host]` 保留阿里 DoH 引导（公开版使用 `dns.alidns.com = 223.5.5.5, 223.6.6.6`）。启用 Sukka Local DNS Mapping 的设备由模块提供 360 DoH 引导及按域名指定解析器的映射。未启用模块时，360 DoH 域名由传统 DNS 引导解析。传统 DNS 将 `system` 置于首位（`dns-server = system, 223.5.5.5, 119.29.29.29`），避免公网 DNS `NXDOMAIN` 截断内网 Split-DNS，并开启 `read-etc-hosts`（Mac）。
 - `[General]` 通过 `tun-included-routes = 169.254.169.254/32` 配合 `[IP Rewrite]`（`169.254.169.254 = reject`）及前置 `IP-CIDR,169.254.169.254/32,REJECT-NO-DROP,no-resolve,pre-matching` 完成云元数据探测双层阻断；保留 `skip-proxy`、`always-real-ip`（含多级 `time.*.apple.com`）、网易云、`hostname-disabled`。
 
 ## 微信与 QUIC
