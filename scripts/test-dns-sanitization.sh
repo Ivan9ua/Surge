@@ -220,6 +220,8 @@ for mutation in \
   's#, \*\.ccb\.com, #, #' \
   's#\*\.local$#*.local, captive.apple.com#' \
   's#\*\.local$#*.local, *.abcchina.com#' \
+  's#^skip-proxy = #skip-proxy = CAPTIVE.APPLE.COM , #' \
+  's#^always-real-ip = #always-real-ip = *.QPic.cn , #' \
   's#100\.64\.0\.0/10,#100.64.0.0/10, 162.14.0.0/16,#' \
   's#domainset/apple_cdn.conf,DIRECT,extended-matching#domainset/apple_cdn.conf,DIRECT#' \
   's#domainset/apple_cdn.conf,DIRECT,extended-matching#domainset/apple_cdn.conf,Proxy,extended-matching#' \
@@ -237,11 +239,17 @@ for mutation in \
   's#https://doh\.360\.cn/dns-query#https://1.12.12.12/dns-query#' \
   's#music\.taihe\.com,#musicapi.taihe.com, music.taihe.com,#' \
   '/^PROCESS-NAME,\/Applications\/WeChat\.app\/,/d' \
+  's|PROCESS-NAME,/Applications/WeChat.app/,DIRECT,include-children #!MACOS-ONLY|PROCESS-NAME,/Applications/WeChat.app/,DIRECT #!MACOS-ONLY|' \
+  's|^\*\.local = server:syslib$|*.local = server:system|' \
+  's|^\[General\]|[General]\nvif-lockdown = false|' \
+  's|^\[Tailscale private-mesh\]|[Tailscale private-mesh]\nauth-key = tskey-auth-synthetic|' \
   's|RULE-SET,https://ruleset.skk.moe/List/non_ip/reject.conf,REJECT,extended-matching|RULE-SET,https://ruleset.skk.moe/List/non_ip/reject.conf,REJECT,extended-matching #!MACOS-ONLY|' \
   '/^DOMAIN,dl\.wechat\.com,DIRECT,extended-matching$/d' \
   '/^DOMAIN-SET,.*domainset\/cdn.conf,Proxy,extended-matching$/d' \
   '/^tun-included-routes = 169\.254\.169\.254\/32$/d' \
   '/^IP-CIDR,169\.254\.169\.254\/32,/d' \
+  's#^\[IP Rewrite\]$#[Host]#' \
+  's#^VLESS-1 = vless, .*#&, ech-config=AA==#' \
   '/^RULE-SET,.*\/ai-extra.list,/d' \
   's|^\[Rule\]|[Rule]\nRULE-SET,https://raw.githubusercontent.com/Ivan9ua/Surge/main/quic-reject.list,REJECT-NO-DROP,extended-matching|' \
   's|^\[Rule\]|[Rule]\nAND,((PROTOCOL,UDP),(DEST-PORT,443),(DOMAIN-SUFFIX,qpic.cn,extended-matching)),REJECT-NO-DROP|' \
@@ -249,6 +257,33 @@ for mutation in \
   mutate "$mutation"
   reject '关键规则、防环、脱敏或平台隔离回退'
 done
+
+mutate 's#, captive\.apple\.com,#,#; s#^always-real-ip = #always-real-ip =  captive.apple.com , #'
+validate
+
+awk '
+  /^DOMAIN,captive\.apple\.com,DIRECT,extended-matching$/ { captive=$0; next }
+  { print }
+  /List\/non_ip\/apple_cn\.conf/ && captive { print captive; captive="" }
+' "$repo_root/Surge.conf" > "$fixture_dir/source/Surge.conf"
+reject 'captive.apple.com 误移到 Apple 中国区之后'
+grep -q '规则排序异常' "$fixture_dir/result.log"
+
+awk '
+  /^DOMAIN-SUFFIX,ts\.net,Tailnet$/ { ts=$0; next }
+  { print }
+  /List\/non_ip\/lan\.conf/ && ts { print ts; ts="" }
+' "$repo_root/Surge.conf" > "$fixture_dir/source/Surge.conf"
+reject 'Tailscale ts.net 误移到 non_ip/lan.conf 之后'
+grep -q '规则排序异常' "$fixture_dir/result.log"
+
+awk '
+  /^IP-CIDR,100\.64\.0\.0\/10,Tailnet,no-resolve$/ { cidr=$0; next }
+  { print }
+  /List\/ip\/lan\.conf/ && cidr { print cidr; cidr="" }
+' "$repo_root/Surge.conf" > "$fixture_dir/source/Surge.conf"
+reject 'Tailscale 100.64.0.0/10 误移到 ip/lan.conf 之后'
+grep -q '规则排序异常' "$fixture_dir/result.log"
 
 awk '
   /^PROCESS-NAME,\/Applications\/WeChat\.app\/,/ { wc=$0; next }
@@ -284,6 +319,9 @@ sed 's|DOMAIN-SUFFIX,muse.ai|IP-CIDR,1.1.1.1/32,no-resolve|' "$repo_root/ai-extr
 reject 'AI 补充混入 IP 规则'
 sed 's|DOMAIN-SUFFIX,muse.ai|DOMAIN-SUFFIX,auth0.com|' "$repo_root/ai-extra.list" > "$fixture_dir/source/ai-extra.list"
 reject 'AI 补充扩大到共享认证后缀'
+sed 's|^DOMAIN,cloudaicompanion\.googleapis\.com$|DOMAIN-SUFFIX,cloudaicompanion.googleapis.com|' "$repo_root/ai-extra.list" > "$fixture_dir/source/ai-extra.list"
+reject 'AI 补充将精确 Google API 主机扩大为后缀'
+grep -q '未经批准的宽泛共享服务' "$fixture_dir/result.log"
 sed 's|DOMAIN-SUFFIX,pplx.ai|DOMAIN-SUFFIX,oaiusercontent.com|' "$repo_root/ai-extra.list" > "$fixture_dir/source/ai-extra.list"
 reject 'AI 补充重新混入已被 cdn.conf 遮蔽条目'
 cp "$repo_root/ai-extra.list" "$fixture_dir/source/ai-extra.list"
@@ -338,5 +376,15 @@ reject 'AnyTLS 带空格的私有 SNI 赋值'
 sync_public
 assert_absent 'private-sni\.invalid'
 grep -q 'Node-2 = anytls, example\.com, 443, password=YOUR_PROXY_PASSWORD, sni=example\.com' "$fixture_dir/public/Surge.conf"
+
+awk '
+  { print }
+  /^\[General\]$/ { print "vif-lockdown = false" }
+  /^\[Tailscale private-mesh\]$/ { print "auth-key = tskey-auth-synthetic" }
+' "$repo_root/Surge.conf" > "$fixture_dir/source/Surge.conf"
+sync_public
+assert_absent 'auth-key'
+assert_absent 'tskey-auth-synthetic'
+assert_absent 'vif-lockdown'
 
 echo '单文件配置、凭据脱敏、失败不覆盖及关键分流回归检查通过'

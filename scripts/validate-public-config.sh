@@ -42,7 +42,7 @@ fail() {
 
 config_files=("$scan_root/Surge.conf")
 all_public_files=("${config_files[@]}" "$scan_root/wechat.list" "$scan_root/ai-extra.list")
-private_fields='private-key|http-api(-mcp|-tls|-web-dashboard)?|external-controller-access|wifi-access-password|http-listen|socks5-listen|wifi-access-http-auth'
+private_fields='private-key|http-api(-mcp|-tls|-web-dashboard)?|external-controller-access|wifi-access-password|http-listen|socks5-listen|wifi-access-http-auth|auth-key|pre-auth-key|node-key'
 private_assignment="^[[:space:]]*((#|;|//)[[:space:]]*)?(${private_fields})[[:space:]]*="
 
 forbidden_extension='.'q'xrewrite'
@@ -139,6 +139,9 @@ if ! awk '
     if (line ~ /= *external,/) {
       return line ~ /= *external, *exec *= *"\/path\/to\/external-proxy\/start-client\.sh",.*addresses *= *198\.51\.100\.1/
     }
+    if (line ~ /= *tailscale,/) {
+      return line ~ /= *tailscale, *section-name *= *[A-Za-z0-9._-]+([[:space:]]*(,|$|#))/
+    }
     return 0
   }
   BEGIN { in_proxy=0; bad=0 }
@@ -146,11 +149,52 @@ if ! awk '
   /^[[:space:]]*\[/ { in_proxy=0 }
   {
     if (in_proxy && /^[[:space:]]*[^#;[:space:]][^=]*=/ && !valid_proxy($0)) bad=1
-    if (/= *(snell|hysteria2|anytls|vless|external),/ && !valid_proxy($0)) bad=1
+    if (/= *(snell|hysteria2|anytls|vless|external|tailscale),/ && !valid_proxy($0)) bad=1
   }
   END { exit bad }
 ' "${config_files[@]}"; then
   fail "[Proxy] 或代理示例中存在未经脱敏或未纳入校验器的代理定义"
+fi
+if ! awk '
+  BEGIN { in_proxy=0; in_ts=0; bad=0 }
+  /^[[:space:]]*\[Proxy\][[:space:]]*$/ { in_proxy=1; in_ts=0; next }
+  /^[[:space:]]*\[Tailscale[[:space:]]+/ {
+    in_proxy=0
+    header = $0
+    sub(/^[[:space:]]*\[Tailscale[[:space:]]+/, "", header)
+    sub(/\][[:space:]]*$/, "", header)
+    if (header !~ /^[A-Za-z0-9._-]+$/) {
+      bad=1
+      in_ts=1
+    } else {
+      seen[header] = 1
+      in_ts=1
+    }
+    next
+  }
+  /^[[:space:]]*\[/ { in_proxy=0; in_ts=0; next }
+  /^[[:space:]]*(#|;|\/\/|$)/ { next }
+  in_proxy && /= *tailscale,/ {
+    sn = $0
+    sub(/.*section-name[[:space:]]*=[[:space:]]*/, "", sn)
+    sub(/[[:space:]]*(,|$|#).*/, "", sn)
+    if (sn == "" || sn !~ /^[A-Za-z0-9._-]+$/) {
+      bad=1
+    } else {
+      need[sn] = 1
+    }
+  }
+  in_ts {
+    if ($0 !~ /^[[:space:]]*interactive-login[[:space:]]*=[[:space:]]*true[[:space:]]*$/) bad=1
+  }
+  END {
+    for (name in need) {
+      if (!(name in seen)) bad=1
+    }
+    exit bad
+  }
+' "$scan_root/Surge.conf"; then
+  fail "[Tailscale] 段落缺失或包含未批准字段（仅允许 interactive-login = true）"
 fi
 if ! awk '
   BEGIN { sec=""; bad=0; gcount=0 }
@@ -215,7 +259,19 @@ done
 grep -qFx 'tun-included-routes = 169.254.169.254/32' "$scan_root/Surge.conf" || fail "缺少 169.254.169.254 VIF 精准纳入路由"
 grep -qFx 'DOMAIN,metadata.google.internal,REJECT-NO-DROP,pre-matching' "$scan_root/Surge.conf" || fail "缺少 metadata.google.internal 预匹配拦截"
 grep -qE '^IP-CIDR,169\.254\.169\.254/32,REJECT-NO-DROP,(no-resolve,pre-matching|pre-matching,no-resolve)$' "$scan_root/Surge.conf" || fail "缺少 169.254.169.254/32 预匹配拦截"
-grep -qFx '169.254.169.254 = reject' "$scan_root/Surge.conf" || fail "缺少 [IP Rewrite] 169.254.169.254 拦截"
+awk '
+  /^\[/ { rewrite = ($0 == "[IP Rewrite]") }
+  rewrite && $0 == "169.254.169.254 = reject" { found=1 }
+  END { exit !found }
+' "$scan_root/Surge.conf" || fail "缺少 [IP Rewrite] 169.254.169.254 拦截"
+if awk '
+  /^\[/ { proxy = ($0 == "[Proxy]") }
+  proxy && !/^[[:space:]]*(#|;|\/\/)/ &&
+    /,[[:space:]]*reality-public-key[[:space:]]*=/ && /,[[:space:]]*ech-config[[:space:]]*=/ { found=1 }
+  END { exit !found }
+' "$scan_root/Surge.conf"; then
+  fail "REALITY 与 ECH 不能并用"
+fi
 if grep -Eq '^[^#;]*quic-reject\.list|^AND,.*\(PROTOCOL,UDP\).*\(DEST-PORT,443\).*REJECT' "$scan_root/Surge.conf"; then
   fail "主配置仍含已撤回的自定义 QUIC 硬拒绝"
 fi
@@ -253,7 +309,7 @@ fi
 if grep -Eq '^DOMAIN(-SUFFIX)?,(copilot-proxy\.githubusercontent\.com|origin-tracker\.githubusercontent\.com|oaiusercontent\.com)$' "$scan_root/ai-extra.list"; then
   fail "AI 补充含已被前置 domainset/cdn.conf 完全遮蔽的死规则"
 fi
-if grep -Eq '^DOMAIN-SUFFIX,(auth0\.com|stripe\.com|googleapis\.com|microsoft\.com|facebook\.com|instagram\.com|whatsapp\.net)$' "$scan_root/ai-extra.list"; then
+if grep -Eq '^DOMAIN-SUFFIX,(auth0\.com|stripe\.com|([a-z0-9-]+\.)*googleapis\.com|microsoft\.com|facebook\.com|instagram\.com|whatsapp\.net)$' "$scan_root/ai-extra.list"; then
   fail "AI 补充含未经批准的宽泛共享服务"
 fi
 for ai_domain in \
@@ -263,6 +319,7 @@ for ai_domain in \
   'DOMAIN-SUFFIX,githubcopilot.com' \
   'DOMAIN-SUFFIX,manus.ai' \
   'DOMAIN,jetski-webchannel.googleapis.com' \
+  'DOMAIN,cloudaicompanion.googleapis.com' \
   'DOMAIN-SUFFIX,labs.google' \
   'DOMAIN-SUFFIX,context7.com' \
   'DOMAIN-SUFFIX,perplexity.com' \
@@ -282,20 +339,33 @@ fi
 if grep -qE '^encrypted-dns-server[[:space:]]*=.*https://[^,[:space:]#]+/dns-query/[^,[:space:]#]+' "$scan_root/Surge.conf"; then
   fail "发现含路径令牌的私有 DoH 地址"
 fi
-if grep -E '^always-real-ip[[:space:]]*=.*(^|,[[:space:]]*)(musicapi\.taihe\.com|mdn\.open\.wo\.cn)([[:space:]]*,|$)' "$scan_root/Surge.conf" >/dev/null; then
+setting_contains() {
+  awk -v key="$1" -v value="$2" '
+    /^[[:space:]]*\[/ { general = ($0 ~ /^[[:space:]]*\[General\][[:space:]]*$/) }
+    general && $0 ~ "^[[:space:]]*" key "[[:space:]]*=" {
+      sub(/^[^=]*=/, "")
+      count = split($0, fields, ",")
+      for (i = 1; i <= count; i++) {
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", fields[i])
+        if (tolower(fields[i]) == value) found = 1
+      }
+    }
+    END { exit !found }
+  ' "$scan_root/Surge.conf"
+}
+
+if setting_contains always-real-ip musicapi.taihe.com || setting_contains always-real-ip mdn.open.wo.cn; then
   fail "always-real-ip 仍残留已验证 NXDOMAIN 的失效域名"
 fi
 grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/neteasemusic.conf,DIRECT,extended-matching' "$scan_root/Surge.conf" || fail "网易云音乐域名规则缺少直连或扩展匹配"
-if grep -E '^always-real-ip[[:space:]]*=.*(^|,[[:space:]]*)\*\.126\.net([[:space:]]*,|$)' "$scan_root/Surge.conf" >/dev/null || ! grep -E '^always-real-ip[[:space:]]*=.*(^|,[[:space:]]*)\*\.music\.126\.net([[:space:]]*,|$)' "$scan_root/Surge.conf" >/dev/null; then
+if setting_contains always-real-ip '*.126.net' || ! setting_contains always-real-ip '*.music.126.net'; then
   fail "always-real-ip 须收窄为 *.music.126.net（禁止泛写 *.126.net）"
 fi
 for real_ip_domain in 'captive.apple.com' 'passenger.t3go.cn' '*.ccb.com' 'wxh.wo.cn' '*.abcchina.com' '*.abcchina.com.cn'; do
-  real_ip_escaped="${real_ip_domain//./\\.}"
-  real_ip_escaped="${real_ip_escaped//\*/\\*}"
-  if ! grep -E "^always-real-ip[[:space:]]*=.*(^|,[[:space:]]*)${real_ip_escaped}([[:space:]]*,|$)" "$scan_root/Surge.conf" >/dev/null; then
+  if ! setting_contains always-real-ip "$real_ip_domain"; then
     fail "always-real-ip 缺少纯增强模式敏感域名: $real_ip_domain"
   fi
-  if grep -E "^skip-proxy[[:space:]]*=.*(^|,[[:space:]]*)${real_ip_escaped}([[:space:]]*,|$)" "$scan_root/Surge.conf" >/dev/null; then
+  if setting_contains skip-proxy "$real_ip_domain"; then
     fail "skip-proxy 仍残留已迁入 always-real-ip 的域名: $real_ip_domain"
   fi
 done
@@ -310,7 +380,7 @@ if ! awk '
     name = $0
     sub(/=.*/, "", name)
     gsub(/^[[:space:]]+|[[:space:]]+$/, "", name)
-    if (name !~ /^(VLESS-[0-9]+|Hysteria|Snell|Node-[0-9]+)$/) bad=1
+    if (name !~ /^(VLESS-[0-9]+|Hysteria|Snell|Node-[0-9]+|Tailnet)$/) bad=1
   }
   END { exit bad }
 ' "$scan_root/Surge.conf"; then
@@ -330,9 +400,11 @@ if ! awk '
 ' "$scan_root/Surge.conf"; then
   fail "Surge.conf 订阅策略组名称或图标尚未脱敏"
 fi
-if grep -E '^always-real-ip[[:space:]]*=.*(^|,[[:space:]]*)(\*\.qpic\.cn|\*\.qlogo\.cn|\*\.weixin\.qq\.com|\*\.wechat\.com)([[:space:]]*,|$)' "$scan_root/Surge.conf" >/dev/null; then
-  fail "Surge.conf always-real-ip 仍残留已移除的微信宽泛后缀"
-fi
+for wechat_suffix in '*.qpic.cn' '*.qlogo.cn' '*.weixin.qq.com' '*.wechat.com'; do
+  if setting_contains always-real-ip "$wechat_suffix"; then
+    fail "Surge.conf always-real-ip 仍残留已移除的微信宽泛后缀"
+  fi
+done
 if grep -q '^ipv6 = true$' "$scan_root/Surge.conf"; then
   grep -q '^ipv6-vif = auto$' "$scan_root/Surge.conf" || fail "启用 IPv6 时共享 General 未使用自动 IPv6 VIF"
 elif grep -q '^ipv6 = false$' "$scan_root/Surge.conf"; then
@@ -397,6 +469,7 @@ if grep -qE '^DOMAIN,sg(minor)?short\.wechat\.com,' "$scan_root/Surge.conf"; the
 fi
 ordered_routes=(
   'DOMAIN,metadata.google.internal' 'IP-CIDR,169.254.169.254/32'
+  'DOMAIN-SUFFIX,ts.net,Tailnet'
   'List/non_ip/lan.conf'
   'List/domainset/cdn.conf' 'List/non_ip/cdn.conf'
   'List/non_ip/stream.conf' 'List/non_ip/telegram.conf'
@@ -404,12 +477,14 @@ ordered_routes=(
   'DOMAIN,dl.wechat.com,DIRECT,extended-matching'
   'List/domainset/download.conf' 'List/non_ip/download.conf'
   'ai-extra.list' 'List/non_ip/ai.conf' 'List/non_ip/apple_intelligence.conf'
+  'DOMAIN,captive.apple.com,DIRECT,extended-matching'
   'List/non_ip/apple_cn.conf' 'List/non_ip/apple_services.conf' 'List/non_ip/microsoft.conf'
   'List/non_ip/global.conf'
   'wechat.list' 'List/non_ip/neteasemusic.conf'
   'List/non_ip/domestic.conf' 'List/non_ip/direct.conf'
   'List/ip/reject.conf' 'List/ip/telegram.conf' 'List/ip/stream.conf' 'List/ip/ai.conf'
   'List/ip/neteasemusic.conf' 'PROCESS-NAME,/Applications/WeChat.app/,'
+  'IP-CIDR,100.64.0.0/10,Tailnet,no-resolve'
   'List/ip/lan.conf' 'List/ip/domestic.conf' 'List/ip/china_ip.conf'
   'FINAL,Proxy,dns-failed'
 )
@@ -474,8 +549,17 @@ fi
 if grep -qE '^[[:space:]]*#!include[[:space:]]' "$scan_root/Surge.conf"; then
   fail "主配置必须独立完整，不能引用分离配置"
 fi
-grep -qFx 'PROCESS-NAME,/Applications/WeChat.app/,DIRECT #!MACOS-ONLY' "$scan_root/Surge.conf" ||
+grep -qFx 'PROCESS-NAME,/Applications/WeChat.app/,DIRECT,include-children #!MACOS-ONLY' "$scan_root/Surge.conf" ||
   fail "微信应用包兜底缺失或未隔离"
+grep -qFx 'DOMAIN-SUFFIX,ts.net,Tailnet' "$scan_root/Surge.conf" ||
+  fail "缺少 Tailscale ts.net 域名规则"
+grep -qFx 'IP-CIDR,100.64.0.0/10,Tailnet,no-resolve' "$scan_root/Surge.conf" ||
+  fail "缺少 Tailscale 100.64.0.0/10 CIDR 规则"
+grep -qFx '*.local = server:syslib' "$scan_root/Surge.conf" ||
+  fail "[Host] 缺少 *.local = server:syslib"
+if grep -Eq '^[[:space:]]*vif-lockdown[[:space:]]*=' "$scan_root/Surge.conf"; then
+  fail "主配置不应保留冗余的 vif-lockdown 项"
+fi
 
 if command -v surge-cli >/dev/null 2>&1; then
   surge-cli --check "$scan_root/Surge.conf" >/dev/null
