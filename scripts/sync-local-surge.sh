@@ -52,7 +52,8 @@ sanitize_config() {
     ' "$input_file" | sed -E \
       -e '/^# 含私密凭据与共用 CA/d' \
       -e '/^[[:space:]]*(ca-p12|ca-passphrase|ca-keystore-name)[[:space:]]*=/d' \
-      -e '/^[[:space:]]*((#|;|\/\/)[[:space:]]*)?(private-key|http-api(-mcp|-tls|-web-dashboard)?|external-controller-access|wifi-access-password|http-listen|socks5-listen|wifi-access-http-auth)[[:space:]]*=/Id' \
+      -e '/^[[:space:]]*((#|;|\/\/)[[:space:]]*)?(private-key|http-api(-mcp|-tls|-web-dashboard)?|external-controller-access|wifi-access-password|http-listen|socks5-listen|wifi-access-http-auth|auth-key|pre-auth-key|node-key)[[:space:]]*=/Id' \
+      -e '/^[[:space:]]*vif-lockdown[[:space:]]*=[[:space:]]*false[[:space:]]*$/d' \
       -e '/^# iPhone 管理/d' \
       -e '/^# HTTPS (管理传输|与 MCP 管理)/d' \
       -e '/^# CA 证书/d' \
