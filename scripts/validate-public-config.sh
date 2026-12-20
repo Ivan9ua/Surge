@@ -156,8 +156,8 @@ if ! awk '
   fail "[Proxy] 或代理示例中存在未经脱敏或未纳入校验器的代理定义"
 fi
 if ! awk '
-  BEGIN { in_proxy=0; in_ts=0; bad=0 }
-  /^[[:space:]]*\[Proxy\][[:space:]]*$/ { in_proxy=1; in_ts=0; next }
+  BEGIN { in_proxy=0; in_ts=0; cur_ts=""; bad=0 }
+  /^[[:space:]]*\[Proxy\][[:space:]]*$/ { in_proxy=1; in_ts=0; cur_ts=""; next }
   /^[[:space:]]*\[Tailscale[[:space:]]+/ {
     in_proxy=0
     header = $0
@@ -166,13 +166,15 @@ if ! awk '
     if (header !~ /^[A-Za-z0-9._-]+$/) {
       bad=1
       in_ts=1
+      cur_ts=""
     } else {
       seen[header] = 1
       in_ts=1
+      cur_ts=header
     }
     next
   }
-  /^[[:space:]]*\[/ { in_proxy=0; in_ts=0; next }
+  /^[[:space:]]*\[/ { in_proxy=0; in_ts=0; cur_ts=""; next }
   /^[[:space:]]*(#|;|\/\/|$)/ { next }
   in_proxy && /= *tailscale,/ {
     sn = $0
@@ -185,16 +187,25 @@ if ! awk '
     }
   }
   in_ts {
-    if ($0 !~ /^[[:space:]]*interactive-login[[:space:]]*=[[:space:]]*true[[:space:]]*$/) bad=1
+    if ($0 ~ /^[[:space:]]*interactive-login[[:space:]]*=[[:space:]]*true[[:space:]]*$/) {
+      if (cur_ts != "") has_login[cur_ts] = 1
+    } else if ($0 ~ /^[[:space:]]*idle-keepalive[[:space:]]*=[[:space:]]*[1-9][0-9]*[[:space:]]*$/) {
+      if (cur_ts != "") has_keepalive[cur_ts] = 1
+    } else {
+      bad=1
+    }
   }
   END {
     for (name in need) {
       if (!(name in seen)) bad=1
     }
+    for (name in seen) {
+      if (!has_login[name] || !has_keepalive[name]) bad=1
+    }
     exit bad
   }
 ' "$scan_root/Surge.conf"; then
-  fail "[Tailscale] 段落缺失或包含未批准字段（仅允许 interactive-login = true）"
+  fail "[Tailscale] 段落缺失或包含未批准字段（须包含 interactive-login = true 与正整数 idle-keepalive）"
 fi
 if ! awk '
   BEGIN { sec=""; bad=0; gcount=0 }
@@ -555,8 +566,8 @@ grep -qFx 'DOMAIN-SUFFIX,ts.net,Tailnet' "$scan_root/Surge.conf" ||
   fail "缺少 Tailscale ts.net 域名规则"
 grep -qFx 'IP-CIDR,100.64.0.0/10,Tailnet,no-resolve' "$scan_root/Surge.conf" ||
   fail "缺少 Tailscale 100.64.0.0/10 CIDR 规则"
-grep -qFx '*.local = server:syslib' "$scan_root/Surge.conf" ||
-  fail "[Host] 缺少 *.local = server:syslib"
+grep -qE '^\*\.local = server:(system|syslib)$' "$scan_root/Surge.conf" ||
+  fail "[Host] 缺少 *.local = server:system 或 server:syslib"
 if grep -Eq '^[[:space:]]*vif-lockdown[[:space:]]*=' "$scan_root/Surge.conf"; then
   fail "主配置不应保留冗余的 vif-lockdown 项"
 fi
