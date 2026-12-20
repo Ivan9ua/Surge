@@ -240,9 +240,12 @@ for mutation in \
   's#music\.taihe\.com,#musicapi.taihe.com, music.taihe.com,#' \
   '/^PROCESS-NAME,\/Applications\/WeChat\.app\/,/d' \
   's|PROCESS-NAME,/Applications/WeChat.app/,DIRECT,include-children #!MACOS-ONLY|PROCESS-NAME,/Applications/WeChat.app/,DIRECT #!MACOS-ONLY|' \
-  's|^\*\.local = server:syslib$|*.local = server:system|' \
+  '/^\*\.local = server:/d' \
   's|^\[General\]|[General]\nvif-lockdown = false|' \
   's|^\[Tailscale private-mesh\]|[Tailscale private-mesh]\nauth-key = tskey-auth-synthetic|' \
+  '/^idle-keepalive = 300$/d' \
+  's|^idle-keepalive = 300$|idle-keepalive = 0|' \
+  's|^idle-keepalive = 300$|idle-keepalive = -1|' \
   's|RULE-SET,https://ruleset.skk.moe/List/non_ip/reject.conf,REJECT,extended-matching|RULE-SET,https://ruleset.skk.moe/List/non_ip/reject.conf,REJECT,extended-matching #!MACOS-ONLY|' \
   '/^DOMAIN,dl\.wechat\.com,DIRECT,extended-matching$/d' \
   '/^DOMAIN-SET,.*domainset\/cdn.conf,Proxy,extended-matching$/d' \
@@ -386,5 +389,6 @@ sync_public
 assert_absent 'auth-key'
 assert_absent 'tskey-auth-synthetic'
 assert_absent 'vif-lockdown'
+grep -qFx 'idle-keepalive = 300' "$fixture_dir/public/Surge.conf"
 
 echo '单文件配置、凭据脱敏、失败不覆盖及关键分流回归检查通过'
