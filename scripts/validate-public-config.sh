@@ -135,10 +135,10 @@ check_config_credentials_stream() {
       sub(/[[:space:]]*#!(MACOS|IOS)-ONLY[[:space:]]*$/, "", clean)
       if (index(clean, "=") > 0) {
         rest = clean
-        while (match(rest, /(^|[,;[:space:]])([A-Za-z0-9-]*password|psk|policy-path|username|reality-public-key|reality-short-id|addresses|sni)[[:space:]]*=[[:space:]]*[^,]*/)) {
+        while (match(rest, /(^|[,;#\/[:space:]])([A-Za-z0-9-]*password|psk|policy-path|username|reality-public-key|reality-short-id|addresses|sni)[[:space:]]*=[[:space:]]*[^,]*/)) {
           tok = substr(rest, RSTART, RLENGTH)
           rest = substr(rest, RSTART + RLENGTH)
-          sub(/^[,;[:space:]]+/, "", tok)
+          sub(/^[,;#\/[:space:]]+/, "", tok)
           eq = index(tok, "=")
           k = tolower(substr(tok, 1, eq - 1))
           v = substr(tok, eq + 1)
@@ -183,6 +183,10 @@ check_config_credentials_stream() {
     fail "$context: $reason"
   fi
 }
+
+if grep -nE '/Users/' "${all_public_files[@]}" >/dev/null; then
+  fail "发现本机用户目录路径"
+fi
 
 for config_file in "${config_files[@]}"; do
   check_config_credentials_stream "$(basename "$config_file")" < "$config_file"
@@ -671,14 +675,14 @@ if [[ "$scan_history" == true ]]; then
     if git -C "$repo_root" grep -I -E -- '-----BEGIN ([A-Z ]+ )?PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}' "$revision" 2>/dev/null | grep -q .; then
       fail "Git 历史提交 ${revision:0:12} 含私钥或平台访问令牌"
     fi
-    while IFS= read -r hist_file; do
+    while IFS= read -r -d '' hist_file; do
       case "$hist_file" in
         *.conf|*.dconf|*.sgmodule)
           git -C "$repo_root" show "$revision:$hist_file" |
             check_config_credentials_stream "Git 历史提交 ${revision:0:12} ($hist_file)"
           ;;
       esac
-    done < <(git -C "$repo_root" ls-tree -r --name-only "$revision")
+    done < <(git -C "$repo_root" ls-tree -z -r --name-only "$revision")
   done < <(git -C "$repo_root" rev-list "$history_ref")
 fi
 

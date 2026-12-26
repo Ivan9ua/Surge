@@ -248,6 +248,7 @@ for mutation in \
   's#^VLESS-1 = vless, .*#&, tls-cert-sha256=synthetic-pin#' \
   's#^VLESS-1 = vless, .*#&, server-cert-fingerprint-sha256=synthetic-fp#' \
   's|^\[Tailscale private-mesh\]|[WireGuard mesh]\nprivate-key = synthetic-wg\n\n[Tailscale private-mesh]|' \
+  's|^\[Tailscale private-mesh\]|#password=synthetic-comment-password\n\n[Tailscale private-mesh]|' \
   '/^idle-keepalive = 300$/d' \
   's|^idle-keepalive = 300$|idle-keepalive = 0|' \
   's|^idle-keepalive = 300$|idle-keepalive = -1|' \
@@ -350,6 +351,9 @@ cp "$repo_root/ai-extra.list" "$fixture_dir/source/ai-extra.list"
 
 printf '%s\nDOMAIN-SUFFIX,example-wechat-extra.invalid\n' "$(cat "$repo_root/wechat.list")" > "$fixture_dir/source/wechat.list"
 validate
+printf '%s\n# Imported from /Users/synthetic-person/private/Surge.conf\n' "$(cat "$repo_root/wechat.list")" > "$fixture_dir/source/wechat.list"
+reject '微信规则注释包含本机用户路径'
+grep -q '本机用户目录路径' "$fixture_dir/result.log"
 printf '# empty\n' > "$fixture_dir/source/wechat.list"
 reject '微信规则为空'
 cp "$repo_root/wechat.list" "$fixture_dir/source/wechat.list"
@@ -442,5 +446,24 @@ check_history_rejects '历史提交中的非占位 sni' 'Node-2 = anytls, exampl
 check_history_rejects '历史提交中的非占位 addresses' 'Node-1 = external, exec = "/path/to/external-proxy/start-client.sh", addresses = 203.0.113.5'
 check_history_rejects '历史提交中的 WireGuard 段落' '[WireGuard mesh]'
 check_history_rejects '历史提交中的 ws-headers' 'Node-2 = vless, example.com, 443, ws-headers=Host:secret.invalid'
+check_history_rejects '历史提交中紧贴注释符的密码' '#password=synthetic-comment-password'
+
+hdir="$fixture_dir/hist-nonascii"
+rm -rf -- "$hdir"
+mkdir -p "$hdir/scripts"
+cp "$repo_root/scripts/validate-public-config.sh" "$hdir/scripts/"
+cp "$repo_root/Surge.conf" "$repo_root/wechat.list" "$repo_root/ai-extra.list" "$hdir/"
+printf 'private-key = synthetic-private-key\n' > "$hdir/私有.conf"
+git -C "$hdir" init -q
+git -C "$hdir" -c user.name=Test -c user.email=test@example.com add Surge.conf wechat.list ai-extra.list scripts/validate-public-config.sh "私有.conf"
+git -C "$hdir" -c user.name=Test -c user.email=test@example.com commit -qm "add non-ascii leak"
+rm -f "$hdir/私有.conf"
+git -C "$hdir" -c user.name=Test -c user.email=test@example.com add -A
+git -C "$hdir" -c user.name=Test -c user.email=test@example.com commit -qm "remove non-ascii leak"
+if bash "$hdir/scripts/validate-public-config.sh" --history-ref HEAD > "$fixture_dir/result.log" 2>&1; then
+  echo '错误：--history 未拦截非 ASCII 文件名中的私钥' >&2
+  exit 1
+fi
+grep -q 'Git 历史提交' "$fixture_dir/result.log"
 
 echo '单文件配置、凭据脱敏、全历史扫描、多跳防环及关键分流回归检查通过'
