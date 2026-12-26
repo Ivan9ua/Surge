@@ -24,14 +24,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-tracked_files=(
-  Surge.conf
+support_files=(
   wechat.list
   ai-extra.list
 )
-for tracked_file in "${tracked_files[@]}"; do
-  if [[ -f "$repo_root/$tracked_file" ]]; then
-    cp "$repo_root/$tracked_file" "$staging_dir/$tracked_file"
+for support_file in "${support_files[@]}"; do
+  if [[ -f "$repo_root/$support_file" ]]; then
+    cp "$repo_root/$support_file" "$staging_dir/$support_file"
   fi
 done
 
@@ -140,11 +139,9 @@ sanitize_config "$source_dir/Surge.conf" "$staging_dir/Surge.conf" 'Surge 双端
 
 "$repo_root/scripts/validate-public-config.sh" --root "$staging_dir"
 
-for tracked_file in "${tracked_files[@]}"; do
-  if ! cmp -s "$staging_dir/$tracked_file" "$repo_root/$tracked_file"; then
-    cp "$staging_dir/$tracked_file" "$repo_root/$tracked_file"
-    echo "已安全更新: $tracked_file"
-  fi
-done
+if ! cmp -s "$staging_dir/Surge.conf" "$repo_root/Surge.conf"; then
+  cp "$staging_dir/Surge.conf" "$repo_root/Surge.conf"
+  echo "已安全更新: Surge.conf"
+fi
 
 echo "同步完成；请检查 git diff 后再提交。"

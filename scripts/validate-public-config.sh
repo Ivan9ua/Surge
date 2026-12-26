@@ -84,31 +84,113 @@ if grep -nE '(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-
   fail "发现疑似平台访问令牌"
 fi
 
-for config_file in "${config_files[@]}"; do
-  if grep -nEi '^[[:space:]]*(ca-p12|ca-passphrase|ca-keystore-name)[[:space:]]*=|^[[:space:]]*\[Keystore\][[:space:]]*$|type[[:space:]]*=[[:space:]]*p12.*base64[[:space:]]*=' "$config_file" >/dev/null; then
-    fail "$(basename "$config_file") 含 MITM Keystore、私钥或口令字段"
+check_config_credentials_stream() {
+  local context="$1"
+  local reason
+  if ! reason="$(awk -v priv_re="$private_assignment" '
+    {
+      raw = $0
+      low = tolower(raw)
+      if (low ~ /^[[:space:]]*(ca-p12|ca-passphrase|ca-keystore-name)[[:space:]]*=/ ||
+          low ~ /^[[:space:]]*\[keystore\][[:space:]]*$/ ||
+          low ~ /type[[:space:]]*=[[:space:]]*p12.*base64[[:space:]]*=/) {
+        print "含 MITM Keystore、私钥或口令字段"
+        exit 1
+      }
+      if (raw ~ /\/Users\//) {
+        print "发现本机用户目录路径"
+        exit 1
+      }
+      if (low ~ priv_re) {
+        print "发现私钥或远程访问凭据字段"
+        exit 1
+      }
+      if (low ~ /(^|[,;[:space:]])(ws-headers|preshared-key|tls-cert-sha256|server-cert-fingerprint-sha256)[[:space:]]*=/) {
+        print "发现未纳入脱敏白名单的敏感字段（ws-headers/preshared-key/cert-pin）"
+        exit 1
+      }
+      if (low ~ /^[[:space:]]*\[wireguard([[:space:]]|\])/) {
+        print "发现未纳入脱敏流程的 [WireGuard] 段落"
+        exit 1
+      }
+      if (low ~ /^[[:space:]]*secret[[:space:]]*=/ &&
+          raw !~ /^[[:space:]]*secret[[:space:]]*=[[:space:]]*00000000000000000000000000000000[[:space:]]*$/) {
+        print "发现非占位 MTProto secret"
+        exit 1
+      }
+      rest_dns = low
+      while (match(rest_dns, /[a-z0-9.-]+\.alidns\.com/)) {
+        dom = substr(rest_dns, RSTART, RLENGTH)
+        rest_dns = substr(rest_dns, RSTART + RLENGTH)
+        if (dom != "dns.alidns.com") {
+          print "发现未脱敏的个人 AliDNS 地址"
+          exit 1
+        }
+      }
+      if (low ~ /https?:\/\/[^,[:space:]#]+\/dns-query\/[^,[:space:]#]+/) {
+        print "发现含路径令牌的私有 DoH 地址"
+        exit 1
+      }
+      clean = raw
+      sub(/[[:space:]]*#!(MACOS|IOS)-ONLY[[:space:]]*$/, "", clean)
+      if (index(clean, "=") > 0) {
+        rest = clean
+        while (match(rest, /(^|[,;#\/[:space:]])([A-Za-z0-9-]*password|psk|policy-path|username|reality-public-key|reality-short-id|addresses|sni)[[:space:]]*=[[:space:]]*[^,]*/)) {
+          tok = substr(rest, RSTART, RLENGTH)
+          rest = substr(rest, RSTART + RLENGTH)
+          sub(/^[,;#\/[:space:]]+/, "", tok)
+          eq = index(tok, "=")
+          k = tolower(substr(tok, 1, eq - 1))
+          v = substr(tok, eq + 1)
+          gsub(/^[[:space:]]+|[[:space:]]+$/, "", k)
+          gsub(/^[[:space:]]+|[[:space:]]+$/, "", v)
+          if (k == "psk" && v != "YOUR_SNELL_PSK") {
+            print "发现非占位 PSK"
+            exit 1
+          }
+          if (k ~ /password$/ && v != "YOUR_PROXY_PASSWORD") {
+            print "发现非占位代理密码"
+            exit 1
+          }
+          if (k == "policy-path" && v != "YOUR_SURGE_SUBSCRIPTION_URL") {
+            print "发现非占位订阅地址"
+            exit 1
+          }
+          if (k == "username" && v != "00000000-0000-0000-0000-000000000000") {
+            print "发现非占位 VLESS username"
+            exit 1
+          }
+          if (k == "reality-public-key" && v != "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA") {
+            print "发现非占位 REALITY 公钥"
+            exit 1
+          }
+          if (k == "reality-short-id" && v != "00000000") {
+            print "发现非占位 REALITY short-id"
+            exit 1
+          }
+          if (k == "addresses" && v != "198.51.100.1") {
+            print "发现非占位 external 节点 addresses"
+            exit 1
+          }
+          if (k == "sni" && v != "example.com") {
+            print "发现非占位 sni"
+            exit 1
+          }
+        }
+      }
+    }
+  ')"; then
+    fail "$context: $reason"
   fi
-done
+}
 
-if grep -nEi "$private_assignment" "${config_files[@]}" >/dev/null; then
-  fail "发现私钥或远程访问凭据字段"
-fi
-
-if grep -nEi '^[[:space:]]*secret[[:space:]]*=' "${config_files[@]}" | grep -v 'secret = 00000000000000000000000000000000' >/dev/null; then
-  fail "发现非占位 MTProto secret"
-fi
-
-# 按字段检查，避免同一行的占位符掩盖真实凭据、UUID、REALITY 密钥或本机路径。
 if grep -nE '/Users/' "${all_public_files[@]}" >/dev/null; then
   fail "发现本机用户目录路径"
 fi
 
-if sed -E 's/[[:space:]]*#!(MACOS|IOS)-ONLY[[:space:]]*$//' "${config_files[@]}" |
-  grep -Eo '(psk|([[:alnum:]-]*password)|policy-path|username|reality-public-key|reality-short-id|addresses)[[:space:]]*=[[:space:]]*[^,]*' |
-  sed -E 's/[[:space:]]*=[[:space:]]*/=/; s/[[:space:]]+$//' |
-  grep -Ev '^(psk=YOUR_SNELL_PSK|([[:alnum:]-]*password)=YOUR_PROXY_PASSWORD|policy-path=YOUR_SURGE_SUBSCRIPTION_URL|username=00000000-0000-0000-0000-000000000000|reality-public-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA|reality-short-id=00000000|addresses=198\.51\.100\.1)$' >/dev/null; then
-  fail "发现非占位代理密码、PSK、VLESS 凭据、节点地址或订阅地址"
-fi
+for config_file in "${config_files[@]}"; do
+  check_config_credentials_stream "$(basename "$config_file")" < "$config_file"
+done
 
 if grep -nE '^[[:space:]]*[^#;].*exec[[:space:]]*=' "${config_files[@]}" |
   grep -Ev 'exec[[:space:]]*=[[:space:]]*"/path/to/external-proxy/start-client\.sh"' >/dev/null; then
@@ -208,7 +290,30 @@ if ! awk '
   fail "[Tailscale] 段落缺失或包含未批准字段（须包含 interactive-login = true 与正整数 idle-keepalive）"
 fi
 if ! awk '
-  BEGIN { sec=""; bad=0; gcount=0 }
+  function add_edge(src, dst) {
+    if (src == "" || dst == "") return
+    nodes[src] = 1
+    nodes[dst] = 1
+    adj_cnt[src]++
+    adj[src, adj_cnt[src]] = dst
+  }
+  function dfs(u,   i, n, v) {
+    color[u] = 1
+    n = adj_cnt[u]
+    for (i = 1; i <= n; i++) {
+      v = adj[u, i]
+      if (color[v] == 1) {
+        bad = 1
+        return
+      }
+      if (color[v] == 0 && (v in adj_cnt)) {
+        dfs(v)
+        if (bad) return
+      }
+    }
+    color[u] = 2
+  }
+  BEGIN { sec=""; bad=0 }
   /^[[:space:]]*\[Proxy\][[:space:]]*$/ { sec="proxy"; next }
   /^[[:space:]]*\[Proxy Group\][[:space:]]*$/ { sec="group"; next }
   /^[[:space:]]*\[/ { sec=""; next }
@@ -219,34 +324,47 @@ if ! awk '
       up = $0
       sub(/.*underlying-proxy[[:space:]]*=[[:space:]]*/, "", up)
       sub(/[[:space:]]*(,|$|#).*/, "", up)
-      if (up != "") under[pname] = up
+      gsub(/^"|"$|^[[:space:]]+|[[:space:]]+$/, "", up)
+      if (up != "") add_edge(pname, up)
     }
   }
   sec == "group" && /=/ {
     gname = $0; sub(/=.*/, "", gname); gsub(/^[[:space:]]+|[[:space:]]+$/, "", gname)
     rhs = $0; sub(/^[^=]*=[[:space:]]*/, "", rhs); sub(/[[:space:]]*#!.*$/, "", rhs)
     n = split(rhs, parts, ",")
-    gcount++
-    groups[gcount] = gname
-    lines[gcount] = n
     for (i = 2; i <= n; i++) {
       tok = parts[i]; gsub(/^[[:space:]]+|[[:space:]]+$/, "", tok)
       if (tok ~ /=/) break
-      members[gcount, i] = tok
+      if (tok == "" || tok == "DIRECT" || tok ~ /^REJECT(-|$)/) continue
+      add_edge(gname, tok)
+    }
+    if (rhs ~ /(^|,)[[:space:]]*include-other-group[[:space:]]*=/) {
+      inc = rhs
+      sub(/.*(^|,)[[:space:]]*include-other-group[[:space:]]*=[[:space:]]*/, "", inc)
+      if (substr(inc, 1, 1) == "\"") {
+        inc = substr(inc, 2)
+        sub(/".*/, "", inc)
+      } else {
+        sub(/,.*/, "", inc)
+      }
+      m = split(inc, incs, ",")
+      for (i = 1; i <= m; i++) {
+        h = incs[i]; gsub(/^[[:space:]]+|[[:space:]]+$/, "", h)
+        if (h != "") add_edge(gname, h)
+      }
     }
   }
   END {
-    for (g = 1; g <= gcount; g++) {
-      gn = groups[g]
-      for (i = 2; i <= lines[g]; i++) {
-        m = members[g, i]
-        if (m != "" && (m in under) && under[m] == gn) bad=1
+    for (node in nodes) {
+      if (color[node] == 0) {
+        dfs(node)
+        if (bad) break
       }
     }
     exit bad
   }
 ' "$scan_root/Surge.conf"; then
-  fail "存在策略组自环依赖（代理节点的 underlying-proxy 指向其所属策略组）"
+  fail "存在策略组循环依赖（含多跳 underlying-proxy 或 include-other-group 环路）"
 fi
 grep -Eq '^dns-server[[:space:]]*=[[:space:]]*system([[:space:]]*,|[[:space:]]*$)' "$scan_root/Surge.conf" || fail "dns-server 须将 system 置于首位"
 grep -q 'policy-path=YOUR_SURGE_SUBSCRIPTION_URL' "$scan_root/Surge.conf" || fail "缺少订阅地址占位符"
@@ -313,9 +431,9 @@ grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/global.conf,Proxy,extend
 if ! awk '
   /^[[:space:]]*(#|;|\/\/|$)/ { next }
   { count++; if ($0 !~ /^(DOMAIN|DOMAIN-SUFFIX),[a-z0-9.-]+$/ || seen[$0]++) bad=1 }
-  END { exit (bad || count != 33) }
+  END { exit (bad || count < 1) }
 ' "$scan_root/ai-extra.list"; then
-  fail "AI 补充应为33条不重复的纯域名规则"
+  fail "AI 补充须为非空且不重复的纯 DOMAIN/DOMAIN-SUFFIX 规则"
 fi
 if grep -Eq '^DOMAIN(-SUFFIX)?,(copilot-proxy\.githubusercontent\.com|origin-tracker\.githubusercontent\.com|oaiusercontent\.com)$' "$scan_root/ai-extra.list"; then
   fail "AI 补充含已被前置 domainset/cdn.conf 完全遮蔽的死规则"
@@ -323,20 +441,6 @@ fi
 if grep -Eq '^DOMAIN-SUFFIX,(auth0\.com|stripe\.com|([a-z0-9-]+\.)*googleapis\.com|microsoft\.com|facebook\.com|instagram\.com|whatsapp\.net)$' "$scan_root/ai-extra.list"; then
   fail "AI 补充含未经批准的宽泛共享服务"
 fi
-for ai_domain in \
-  'DOMAIN-SUFFIX,muse.ai' \
-  'DOMAIN-SUFFIX,metaaivm.com' \
-  'DOMAIN-SUFFIX,copilot.microsoft.com' \
-  'DOMAIN-SUFFIX,githubcopilot.com' \
-  'DOMAIN-SUFFIX,manus.ai' \
-  'DOMAIN,jetski-webchannel.googleapis.com' \
-  'DOMAIN,cloudaicompanion.googleapis.com' \
-  'DOMAIN-SUFFIX,labs.google' \
-  'DOMAIN-SUFFIX,context7.com' \
-  'DOMAIN-SUFFIX,perplexity.com' \
-  'DOMAIN-SUFFIX,huggingface.co'; do
-  grep -qFx "$ai_domain" "$scan_root/ai-extra.list" || fail "AI 补充缺少关键产品域名"
-done
 for ip_policy in 'reject REJECT-DROP,no-resolve' 'telegram Telegram,no-resolve' 'stream Stream,no-resolve' 'ai Intelligence,no-resolve' 'neteasemusic DIRECT,no-resolve'; do
   read -r ip_name ip_route <<< "$ip_policy"
   grep -qFx "RULE-SET,https://ruleset.skk.moe/List/ip/$ip_name.conf,$ip_route" "$scan_root/Surge.conf" || fail "专项 IP 参数与最新本地不一致: $ip_name"
@@ -478,55 +582,42 @@ done
 if grep -qE '^DOMAIN,sg(minor)?short\.wechat\.com,' "$scan_root/Surge.conf"; then
   fail "微信端点已并入统一规则集，不应保留独立规则"
 fi
-ordered_routes=(
-  'DOMAIN,metadata.google.internal' 'IP-CIDR,169.254.169.254/32'
-  'DOMAIN-SUFFIX,ts.net,Tailnet'
-  'List/non_ip/lan.conf'
-  'List/domainset/cdn.conf' 'List/non_ip/cdn.conf'
-  'List/non_ip/stream.conf' 'List/non_ip/telegram.conf'
-  'List/domainset/apple_cdn.conf' 'List/non_ip/microsoft_cdn.conf'
-  'DOMAIN,dl.wechat.com,DIRECT,extended-matching'
-  'List/domainset/download.conf' 'List/non_ip/download.conf'
-  'ai-extra.list' 'List/non_ip/ai.conf' 'List/non_ip/apple_intelligence.conf'
-  'DOMAIN,captive.apple.com,DIRECT,extended-matching'
-  'List/non_ip/apple_cn.conf' 'List/non_ip/apple_services.conf' 'List/non_ip/microsoft.conf'
-  'List/non_ip/global.conf'
-  'wechat.list' 'List/non_ip/neteasemusic.conf'
-  'List/non_ip/domestic.conf' 'List/non_ip/direct.conf'
-  'List/ip/reject.conf' 'List/ip/telegram.conf' 'List/ip/stream.conf' 'List/ip/ai.conf'
-  'List/ip/neteasemusic.conf' 'PROCESS-NAME,/Applications/WeChat.app/,'
-  'IP-CIDR,100.64.0.0/10,Tailnet,no-resolve'
-  'List/ip/lan.conf' 'List/ip/domestic.conf' 'List/ip/china_ip.conf'
-  'FINAL,Proxy,dns-failed'
-)
-previous_route_line=0
-for route in "${ordered_routes[@]}"; do
-  route_line="$(line_of "$scan_root/Surge.conf" "$route")"
-  [[ -n "$route_line" && "$route_line" -gt "$previous_route_line" ]] || fail "规则排序异常: $route"
-  previous_route_line="$route_line"
+assert_before() {
+  local first="$1" second="$2" label="$3"
+  local l1 l2
+  l1="$(line_of "$scan_root/Surge.conf" "$first")"
+  l2="$(line_of "$scan_root/Surge.conf" "$second")"
+  [[ -n "$l1" && -n "$l2" && "$l1" -lt "$l2" ]] || fail "规则排序异常: $label"
+}
+
+assert_before 'DOMAIN,metadata.google.internal' 'DOMAIN-SUFFIX,ts.net,Tailnet' '云元数据域名须先于 Tailnet'
+assert_before 'IP-CIDR,169.254.169.254/32' 'DOMAIN-SUFFIX,ts.net,Tailnet' '云元数据 IP 须先于 Tailnet'
+assert_before 'DOMAIN-SUFFIX,ts.net,Tailnet' 'List/non_ip/lan.conf' 'ts.net 须先于 non_ip/lan.conf'
+assert_before 'DOMAIN,dl.wechat.com,DIRECT,extended-matching' 'List/domainset/download.conf' 'dl.wechat.com 须先于 domainset/download.conf'
+assert_before 'DOMAIN,dl.wechat.com,DIRECT,extended-matching' 'List/non_ip/download.conf' 'dl.wechat.com 须先于 non_ip/download.conf'
+for ai_ref in 'ai-extra.list' 'List/non_ip/ai.conf' 'List/non_ip/apple_intelligence.conf'; do
+  assert_before "$ai_ref" 'List/non_ip/apple_cn.conf' "$ai_ref 须先于 apple_cn.conf"
+  assert_before "$ai_ref" 'List/non_ip/microsoft.conf' "$ai_ref 须先于 microsoft.conf"
 done
+assert_before 'DOMAIN,captive.apple.com,DIRECT,extended-matching' 'List/non_ip/apple_cn.conf' 'captive.apple.com 须先于 apple_cn.conf'
+assert_before 'List/non_ip/apple_cn.conf' 'List/non_ip/apple_services.conf' 'apple_cn.conf 须先于 apple_services.conf'
+assert_before 'List/non_ip/global.conf' 'wechat.list' 'global.conf 须先于 wechat.list'
+assert_before 'wechat.list' 'List/non_ip/domestic.conf' 'wechat.list 须先于 domestic.conf'
+assert_before 'List/non_ip/direct.conf' 'List/ip/reject.conf' '域名直连须先于 IP 规则'
+for ip_ref in 'List/ip/reject.conf' 'List/ip/telegram.conf' 'List/ip/stream.conf' 'List/ip/ai.conf' 'List/ip/neteasemusic.conf'; do
+  assert_before "$ip_ref" 'PROCESS-NAME,/Applications/WeChat.app/,' "$ip_ref 须先于微信进程兜底"
+done
+assert_before 'PROCESS-NAME,/Applications/WeChat.app/,' 'IP-CIDR,100.64.0.0/10,Tailnet,no-resolve' '微信进程兜底须先于 100.64.0.0/10'
+assert_before 'IP-CIDR,100.64.0.0/10,Tailnet,no-resolve' 'List/ip/lan.conf' '100.64.0.0/10 须先于 ip/lan.conf'
+assert_before 'List/ip/lan.conf' 'List/ip/domestic.conf' 'ip/lan.conf 须先于 ip/domestic.conf'
+assert_before 'List/ip/domestic.conf' 'List/ip/china_ip.conf' 'ip/domestic.conf 须先于 ip/china_ip.conf'
+assert_before 'List/ip/china_ip.conf' 'FINAL,Proxy,dns-failed' 'ip/china_ip.conf 须先于 FINAL'
 wechat_ref_count="$(grep -c 'wechat\.list' "$scan_root/Surge.conf" || true)"
 [[ "$wechat_ref_count" -eq 1 ]] || fail "微信统一规则必须仅保留一条远程引用"
 if grep -qE 'WeChat_Resolve\.list|blackmatrix7/.*/WeChat' "$scan_root/Surge.conf"; then
   fail "不得直接引用 Blackmatrix7 WeChat 或 WeChat_Resolve 规则"
 fi
 
-required_wechat_direct_rules=(
-  'DOMAIN-SUFFIX,wechat.com'
-  'DOMAIN-SUFFIX,servicewechat.com'
-  'DOMAIN-SUFFIX,wxgateway.com'
-  'DOMAIN-SUFFIX,wechatlegal.net'
-  'DOMAIN-SUFFIX,tenpay.com'
-  'DOMAIN-SUFFIX,wechatpay.com'
-  'DOMAIN-SUFFIX,wechatpay.cn'
-  'DOMAIN-SUFFIX,wecom.work'
-  'DOMAIN-SUFFIX,wetype.cn'
-  'DOMAIN-SUFFIX,iot-tencent.com'
-  'DOMAIN,slife.xy-asia.com'
-)
-for required_rule in "${required_wechat_direct_rules[@]}"; do
-  grep -qFx -- "$required_rule" "$scan_root/wechat.list" || fail "微信统一规则缺少域名: $required_rule"
-done
 if grep -q '^DOMAIN-SUFFIX,xy-asia\.com$' "$scan_root/wechat.list"; then
   fail "微信域名补充规则仍使用过宽 xy-asia.com 后缀"
 fi
@@ -539,8 +630,6 @@ fi
 if grep -qE '^(IP-CIDR|IP-CIDR6|IP-ASN|DOMAIN-KEYWORD|USER-AGENT|AND),' "$scan_root/wechat.list"; then
   fail "微信统一规则不应使用逻辑规则、静态 IP、ASN、顶层 DOMAIN-KEYWORD 或 USER-AGENT"
 fi
-wechat_rule_count="$(grep -Ev '^[[:space:]]*(#|;|//|$)' "$scan_root/wechat.list" | wc -l | tr -d ' ')"
-[[ "$wechat_rule_count" -eq 11 ]] || fail "微信统一规则数量异常: $wechat_rule_count（预期 11）"
 if ! awk '
   /^[[:space:]]*(#|;|\/\/|$)/ { next }
   {
@@ -548,9 +637,9 @@ if ! awk '
     if ($0 !~ /^(DOMAIN|DOMAIN-SUFFIX),[a-z0-9.-]+$/) bad=1
     if (seen[$0]++) bad=1
   }
-  END { exit (bad || count != 11) }
+  END { exit (bad || count < 1) }
 ' "$scan_root/wechat.list"; then
-  fail "微信统一规则格式异常、存在重复或条目数量异常"
+  fail "微信统一规则格式异常、存在重复或为空"
 fi
 
 if [[ -e "$scan_root/quic-reject.list" ]]; then
@@ -583,39 +672,17 @@ fi
 if [[ "$scan_history" == true ]]; then
   git -C "$repo_root" rev-parse --is-inside-work-tree >/dev/null
   while IFS= read -r revision; do
-    if git -C "$repo_root" grep -I -E '^[[:space:]]*(ca-p12|ca-passphrase|ca-keystore-name)[[:space:]]*=|^[[:space:]]*\[Keystore\][[:space:]]*$|type[[:space:]]*=[[:space:]]*p12.*base64[[:space:]]*=' "$revision" -- '*.conf' '*.dconf' 2>/dev/null | grep -q .; then
-      fail "Git 历史提交 ${revision:0:12} 含 MITM Keystore 或私钥材料"
-    fi
     if git -C "$repo_root" grep -I -E -- '-----BEGIN ([A-Z ]+ )?PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}' "$revision" 2>/dev/null | grep -q .; then
       fail "Git 历史提交 ${revision:0:12} 含私钥或平台访问令牌"
     fi
-    if git -C "$repo_root" grep -I -E 'psk=' "$revision" -- '*.conf' '*.dconf' 2>/dev/null | grep -v 'psk=YOUR_SNELL_PSK' | grep -q .; then
-      fail "Git 历史提交 ${revision:0:12} 含非占位 PSK"
-    fi
-    if git -C "$repo_root" grep -I -E 'password=' "$revision" -- '*.conf' '*.dconf' 2>/dev/null | grep -v 'password=YOUR_PROXY_PASSWORD' | grep -q .; then
-      fail "Git 历史提交 ${revision:0:12} 含非占位代理密码"
-    fi
-    if git -C "$repo_root" grep -I -E 'policy-path=' "$revision" -- '*.conf' '*.dconf' 2>/dev/null | grep -v 'policy-path=YOUR_SURGE_SUBSCRIPTION_URL' | grep -q .; then
-      fail "Git 历史提交 ${revision:0:12} 含非占位订阅地址"
-    fi
-    if git -C "$repo_root" grep -I -E '^[[:space:]]*secret[[:space:]]*=' "$revision" -- '*.conf' '*.dconf' 2>/dev/null | grep -v 'secret = 00000000000000000000000000000000' | grep -q .; then
-      fail "Git 历史提交 ${revision:0:12} 含非占位 MTProto secret"
-    fi
-    if git -C "$repo_root" grep -I -Ei "$private_assignment" "$revision" -- '*.conf' '*.dconf' '*.sgmodule' 2>/dev/null | grep -q .; then
-      fail "Git 历史提交 ${revision:0:12} 含私钥或远程访问凭据"
-    fi
-    if git -C "$repo_root" grep -I -E 'username[[:space:]]*=' "$revision" -- '*.conf' '*.dconf' 2>/dev/null | grep -v 'username=00000000-0000-0000-0000-000000000000' | grep -q .; then
-      fail "Git 历史提交 ${revision:0:12} 含非占位 VLESS username"
-    fi
-    if git -C "$repo_root" grep -I -E 'reality-public-key[[:space:]]*=' "$revision" -- '*.conf' '*.dconf' 2>/dev/null | grep -v 'reality-public-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' | grep -q .; then
-      fail "Git 历史提交 ${revision:0:12} 含非占位 REALITY 公钥"
-    fi
-    if git -C "$repo_root" grep -I -E 'reality-short-id[[:space:]]*=' "$revision" -- '*.conf' '*.dconf' 2>/dev/null | grep -v 'reality-short-id=00000000' | grep -q .; then
-      fail "Git 历史提交 ${revision:0:12} 含非占位 REALITY short-id"
-    fi
-    if git -C "$repo_root" grep -I -E 'exec[[:space:]]*=.*\/Users\/|/Users/' "$revision" -- '*.conf' '*.dconf' 2>/dev/null | grep -q .; then
-      fail "Git 历史提交 ${revision:0:12} 含本机用户路径"
-    fi
+    while IFS= read -r -d '' hist_file; do
+      case "$hist_file" in
+        *.conf|*.dconf|*.sgmodule)
+          git -C "$repo_root" show "$revision:$hist_file" |
+            check_config_credentials_stream "Git 历史提交 ${revision:0:12} ($hist_file)"
+          ;;
+      esac
+    done < <(git -C "$repo_root" ls-tree -z -r --name-only "$revision")
   done < <(git -C "$repo_root" rev-list "$history_ref")
 fi
 

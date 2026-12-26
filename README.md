@@ -9,7 +9,7 @@
 
 ```bash
 bash scripts/validate-public-config.sh --history
-bash scripts/test-dns-sanitization.sh
+bash scripts/test-public-guard.sh
 bash scripts/sync-local-surge.sh "/path/to/private/Surge" --apply
 ```
 
