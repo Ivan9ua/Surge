@@ -243,6 +243,11 @@ for mutation in \
   '/^\*\.local = server:/d' \
   's|^\[General\]|[General]\nvif-lockdown = false|' \
   's|^\[Tailscale private-mesh\]|[Tailscale private-mesh]\nauth-key = tskey-auth-synthetic|' \
+  's#^VLESS-1 = vless, .*#&, ws-headers=Host:secret.invalid#' \
+  's#^VLESS-1 = vless, .*#&, preshared-key=synthetic-psk#' \
+  's#^VLESS-1 = vless, .*#&, tls-cert-sha256=synthetic-pin#' \
+  's#^VLESS-1 = vless, .*#&, server-cert-fingerprint-sha256=synthetic-fp#' \
+  's|^\[Tailscale private-mesh\]|[WireGuard mesh]\nprivate-key = synthetic-wg\n\n[Tailscale private-mesh]|' \
   '/^idle-keepalive = 300$/d' \
   's|^idle-keepalive = 300$|idle-keepalive = 0|' \
   's|^idle-keepalive = 300$|idle-keepalive = -1|' \
@@ -299,6 +304,15 @@ mutate 's|^\[General\]|[General]\n#!include missing.dconf|'
 reject '分离文件引用'
 
 awk '
+  /^\[Proxy\]$/ { print; print "Node-2 = anytls, example.com, 443, password=YOUR_PROXY_PASSWORD, underlying-proxy=SG, sni=example.com"; next }
+  /^SG = smart,/ { sub(/include-other-group=Subscription/, "include-other-group=LoopGroup"); print; next }
+  /^\[Rule\]$/ { print "LoopGroup = select, Node-2"; print ""; print; next }
+  { print }
+' "$repo_root/Surge.conf" > "$fixture_dir/source/Surge.conf"
+reject '多跳策略组循环依赖（underlying-proxy + include-other-group）'
+grep -q '循环依赖' "$fixture_dir/result.log"
+
+awk '
   /List\/non_ip\/reject-drop\.conf/ { drop=$0; next }
   { print }
   /List\/non_ip\/reject-no-drop\.conf/ && drop { print drop; drop="" }
@@ -318,6 +332,11 @@ reject '重新引入已弃用的 quic-reject.list'
 grep -q '已弃用的 quic-reject.list' "$fixture_dir/result.log"
 rm -f "$fixture_dir/source/quic-reject.list"
 
+printf '%s\nDOMAIN-SUFFIX,example-new-service.invalid\n' "$(cat "$repo_root/ai-extra.list")" > "$fixture_dir/source/ai-extra.list"
+cp "$repo_root/Surge.conf" "$fixture_dir/source/Surge.conf"
+validate
+printf '# empty\n' > "$fixture_dir/source/ai-extra.list"
+reject 'AI 补充规则为空'
 sed 's|DOMAIN-SUFFIX,muse.ai|IP-CIDR,1.1.1.1/32,no-resolve|' "$repo_root/ai-extra.list" > "$fixture_dir/source/ai-extra.list"
 reject 'AI 补充混入 IP 规则'
 sed 's|DOMAIN-SUFFIX,muse.ai|DOMAIN-SUFFIX,auth0.com|' "$repo_root/ai-extra.list" > "$fixture_dir/source/ai-extra.list"
@@ -329,8 +348,10 @@ sed 's|DOMAIN-SUFFIX,pplx.ai|DOMAIN-SUFFIX,oaiusercontent.com|' "$repo_root/ai-e
 reject 'AI 补充重新混入已被 cdn.conf 遮蔽条目'
 cp "$repo_root/ai-extra.list" "$fixture_dir/source/ai-extra.list"
 
-sed 's|DOMAIN-SUFFIX,wxgateway.com$|DOMAIN-SUFFIX,wxgateway.com.invalid|' "$repo_root/wechat.list" > "$fixture_dir/source/wechat.list"
-reject '微信关键域名被追加后缀后仍被当成原条目'
+printf '%s\nDOMAIN-SUFFIX,example-wechat-extra.invalid\n' "$(cat "$repo_root/wechat.list")" > "$fixture_dir/source/wechat.list"
+validate
+printf '# empty\n' > "$fixture_dir/source/wechat.list"
+reject '微信规则为空'
 cp "$repo_root/wechat.list" "$fixture_dir/source/wechat.list"
 
 sed 's|DOMAIN-SUFFIX,wechatlegal.net$|DOMAIN-SUFFIX,wechat.com|' "$repo_root/wechat.list" > "$fixture_dir/source/wechat.list"
@@ -391,4 +412,35 @@ assert_absent 'tskey-auth-synthetic'
 assert_absent 'vif-lockdown'
 grep -qFx 'idle-keepalive = 300' "$fixture_dir/public/Surge.conf"
 
-echo '单文件配置、凭据脱敏、失败不覆盖及关键分流回归检查通过'
+check_history_rejects() {
+  local desc="$1"
+  local bad_line="$2"
+  local hdir="$fixture_dir/hist-repo"
+  rm -rf -- "$hdir"
+  mkdir -p "$hdir/scripts"
+  cp "$repo_root/scripts/validate-public-config.sh" "$hdir/scripts/"
+  cp "$repo_root/Surge.conf" "$repo_root/wechat.list" "$repo_root/ai-extra.list" "$hdir/"
+  printf '\n%s\n' "$bad_line" >> "$hdir/Surge.conf"
+  git -C "$hdir" init -q
+  git -C "$hdir" -c user.name=Test -c user.email=test@example.com add Surge.conf wechat.list ai-extra.list scripts/validate-public-config.sh
+  git -C "$hdir" -c user.name=Test -c user.email=test@example.com commit -qm "synthetic leak"
+  cp "$repo_root/Surge.conf" "$hdir/Surge.conf"
+  git -C "$hdir" -c user.name=Test -c user.email=test@example.com add Surge.conf
+  git -C "$hdir" -c user.name=Test -c user.email=test@example.com commit -qm "cleanup workspace"
+  if bash "$hdir/scripts/validate-public-config.sh" --history-ref HEAD > "$fixture_dir/result.log" 2>&1; then
+    echo "错误：--history 未拦截 $desc" >&2
+    exit 1
+  fi
+  grep -q 'Git 历史提交' "$fixture_dir/result.log"
+}
+
+check_history_rejects '同行占位密码掩盖 gecko-password' 'Hysteria = hysteria2, example.com, 443, password=YOUR_PROXY_PASSWORD, gecko-password=synthetic-secret, sni=example.com'
+check_history_rejects '等号带空格的 PSK' 'Snell = snell, example.com, 8388, psk = synthetic-psk, version=4'
+check_history_rejects '历史提交中的个人 AliDNS' 'private-user.alidns.com = 223.5.5.5'
+check_history_rejects '历史提交中的带令牌 DoH' 'encrypted-dns-server = https://private-doh.invalid/dns-query/SYNTHETIC_TOKEN'
+check_history_rejects '历史提交中的非占位 sni' 'Node-2 = anytls, example.com, 443, password=YOUR_PROXY_PASSWORD, sni = leaked-sni.invalid'
+check_history_rejects '历史提交中的非占位 addresses' 'Node-1 = external, exec = "/path/to/external-proxy/start-client.sh", addresses = 203.0.113.5'
+check_history_rejects '历史提交中的 WireGuard 段落' '[WireGuard mesh]'
+check_history_rejects '历史提交中的 ws-headers' 'Node-2 = vless, example.com, 443, ws-headers=Host:secret.invalid'
+
+echo '单文件配置、凭据脱敏、全历史扫描、多跳防环及关键分流回归检查通过'
