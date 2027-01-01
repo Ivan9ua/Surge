@@ -1,6 +1,6 @@
 # NAME: AI Extra
 # UPDATED: 2027-01-01
-# TOTAL: 34
+# TOTAL: 40
 # 与 Sukka AI / Apple Intelligence 配合；引用策略 Intelligence,extended-matching。
 # 仅补 AI 产品域名；不含 IP、ASN、进程、通用登录/支付域和关键词。
 
@@ -41,6 +41,8 @@ DOMAIN-SUFFIX,genspark.ai
 DOMAIN-SUFFIX,devin.ai
 # Augment Code
 DOMAIN-SUFFIX,augmentcode.com
+# AWS Kiro
+DOMAIN-SUFFIX,kiro.dev
 # Lovable：不把用户发布站点 lovable.app 也归入 AI。
 DOMAIN-SUFFIX,lovable.dev
 # Bolt：不扩大到整个 StackBlitz。
@@ -50,8 +52,13 @@ DOMAIN-SUFFIX,bolt.new
 DOMAIN,jetski-webchannel.googleapis.com
 DOMAIN,cloudaicompanion.googleapis.com
 
-# Google AI 实验区
+# Google AI 实验区、Gemini 静态域与 Colab（仅精确主机或专用域，不扩大到 google.com / gstatic.com / googleapis.com 整域）
 DOMAIN-SUFFIX,labs.google
+DOMAIN,gemini.gstatic.com
+DOMAIN,colab.research.google.com
+DOMAIN,colab.clients6.google.com
+DOMAIN,colaboratory.googleapis.com
+DOMAIN-SUFFIX,colab.dev
 
 # MCP 与 AI 研发工具
 DOMAIN-SUFFIX,context7.com
