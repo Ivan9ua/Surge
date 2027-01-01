@@ -376,14 +376,14 @@ grep -q '^FINAL,Proxy,dns-failed$' "$scan_root/Surge.conf" || fail "共享规则
 if grep -qE 'List/non_ip/apple_cdn\.conf' "$scan_root/Surge.conf"; then
   fail "规则地址仍使用已废弃的 Apple CDN 路径"
 fi
-grep -qFx 'DOMAIN-SET,https://ruleset.skk.moe/List/domainset/cdn.conf,Proxy,extended-matching' "$scan_root/Surge.conf" || fail "CDN 域名集缺少扩展匹配"
-grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/cdn.conf,Proxy,extended-matching' "$scan_root/Surge.conf" || fail "CDN 规则集缺少扩展匹配"
+grep -qFx 'DOMAIN-SET,https://ruleset.skk.moe/List/domainset/cdn.conf,Proxy' "$scan_root/Surge.conf" || fail "CDN 域名集未映射到 Proxy 或含多余标志"
+grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/cdn.conf,Proxy' "$scan_root/Surge.conf" || fail "CDN 规则集未映射到 Proxy 或含多余标志"
 grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/stream.conf,Stream,extended-matching' "$scan_root/Surge.conf" || fail "流媒体规则集缺少扩展匹配"
 grep -qFx 'DOMAIN-SET,https://ruleset.skk.moe/List/domainset/apple_cdn.conf,DIRECT,extended-matching' "$scan_root/Surge.conf" || fail "Apple CDN 缺少直连规则或扩展匹配"
 grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/microsoft_cdn.conf,DIRECT,extended-matching' "$scan_root/Surge.conf" || fail "Microsoft CDN 缺少直连规则或扩展匹配"
-grep -qFx 'DOMAIN,dl.wechat.com,DIRECT,extended-matching' "$scan_root/Surge.conf" || fail "缺少 dl.wechat.com 直连前置规则或缺少扩展匹配"
+grep -qFx 'DOMAIN,dl.wechat.com,DIRECT' "$scan_root/Surge.conf" || fail "缺少 dl.wechat.com 直连前置规则或含多余标志"
 for download_type in domainset non_ip; do
-  grep -qE "^.+,https://ruleset\.skk\.moe/List/$download_type/download\.conf,Proxy,extended-matching$" "$scan_root/Surge.conf" || fail "通用下载未映射到 Proxy 或缺少扩展匹配"
+  grep -qE "^.+,https://ruleset\.skk\.moe/List/$download_type/download\.conf,Proxy$" "$scan_root/Surge.conf" || fail "通用下载未映射到 Proxy 或含多余标志"
 done
 grep -qFx 'tun-included-routes = 169.254.169.254/32' "$scan_root/Surge.conf" || fail "缺少 169.254.169.254 VIF 精准纳入路由"
 grep -qFx 'DOMAIN,metadata.google.internal,REJECT-NO-DROP,pre-matching' "$scan_root/Surge.conf" || fail "缺少 metadata.google.internal 预匹配拦截"
@@ -422,12 +422,12 @@ done
 grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/ai.conf,Intelligence,extended-matching' "$scan_root/Surge.conf" || fail "AI 规则缺少扩展匹配"
 grep -qFx 'RULE-SET,https://raw.githubusercontent.com/Ivan9ua/Surge/main/ai-extra.list,Intelligence,extended-matching' "$scan_root/Surge.conf" || fail "AI 补充引用缺失或参数异常"
 grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/domestic.conf,DIRECT,extended-matching' "$scan_root/Surge.conf" || fail "国内规则集缺少扩展匹配"
-grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/direct.conf,DIRECT,extended-matching' "$scan_root/Surge.conf" || fail "直连规则集缺少扩展匹配"
+grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/direct.conf,DIRECT' "$scan_root/Surge.conf" || fail "直连规则集未映射到 DIRECT 或含多余标志"
 grep -qFx 'DOMAIN,captive.apple.com,DIRECT,extended-matching' "$scan_root/Surge.conf" || fail "captive.apple.com 缺少扩展匹配"
 grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/apple_cn.conf,DIRECT,extended-matching' "$scan_root/Surge.conf" || fail "Apple CN 规则集缺少直连规则或扩展匹配"
 grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/apple_services.conf,Apple,extended-matching' "$scan_root/Surge.conf" || fail "Apple Services 规则集缺少扩展匹配"
 grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/microsoft.conf,Microsoft,extended-matching' "$scan_root/Surge.conf" || fail "Microsoft 规则集缺少扩展匹配"
-grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/global.conf,Proxy,extended-matching' "$scan_root/Surge.conf" || fail "Global 规则集缺少扩展匹配"
+grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/global.conf,Proxy' "$scan_root/Surge.conf" || fail "Global 规则集未映射到 Proxy 或含多余标志"
 if ! awk '
   /^[[:space:]]*(#|;|\/\/|$)/ { next }
   { count++; if ($0 !~ /^(DOMAIN|DOMAIN-SUFFIX),[a-z0-9.-]+$/ || seen[$0]++) bad=1 }
@@ -438,7 +438,7 @@ fi
 if grep -Eq '^DOMAIN(-SUFFIX)?,(copilot-proxy\.githubusercontent\.com|origin-tracker\.githubusercontent\.com|oaiusercontent\.com)$' "$scan_root/ai-extra.list"; then
   fail "AI 补充含已被前置 domainset/cdn.conf 完全遮蔽的死规则"
 fi
-if grep -Eq '^DOMAIN-SUFFIX,(auth0\.com|stripe\.com|([a-z0-9-]+\.)*googleapis\.com|microsoft\.com|facebook\.com|instagram\.com|whatsapp\.net)$' "$scan_root/ai-extra.list"; then
+if grep -Eq '^DOMAIN-SUFFIX,(auth0\.com|stripe\.com|([a-z0-9-]+\.)*googleapis\.com|microsoft\.com|meta\.com|facebook\.com|instagram\.com|whatsapp\.net)$' "$scan_root/ai-extra.list"; then
   fail "AI 补充含未经批准的宽泛共享服务"
 fi
 for ip_policy in 'reject REJECT-DROP,no-resolve' 'telegram Telegram,no-resolve' 'stream Stream,no-resolve' 'ai Intelligence,no-resolve' 'neteasemusic DIRECT,no-resolve'; do
@@ -555,7 +555,7 @@ fi
 
 required_platform_ad_rules=(
   'RULE-SET,https://ruleset.skk.moe/List/non_ip/reject-drop.conf,REJECT-DROP,pre-matching,extended-matching #!MACOS-ONLY'
-  'DOMAIN-SET,https://ruleset.skk.moe/List/domainset/reject.conf,REJECT,pre-matching,extended-matching #!MACOS-ONLY'
+  'DOMAIN-SET,https://ruleset.skk.moe/List/domainset/reject.conf,REJECT,extended-matching #!MACOS-ONLY'
   'RULE-SET,https://ruleset.skk.moe/List/non_ip/reject.conf,REJECT,extended-matching'
   'RULE-SET,https://ruleset.skk.moe/List/non_ip/reject-no-drop.conf,REJECT-NO-DROP,extended-matching #!MACOS-ONLY'
 )
@@ -593,8 +593,8 @@ assert_before() {
 assert_before 'DOMAIN,metadata.google.internal' 'DOMAIN-SUFFIX,ts.net,Tailnet' '云元数据域名须先于 Tailnet'
 assert_before 'IP-CIDR,169.254.169.254/32' 'DOMAIN-SUFFIX,ts.net,Tailnet' '云元数据 IP 须先于 Tailnet'
 assert_before 'DOMAIN-SUFFIX,ts.net,Tailnet' 'List/non_ip/lan.conf' 'ts.net 须先于 non_ip/lan.conf'
-assert_before 'DOMAIN,dl.wechat.com,DIRECT,extended-matching' 'List/domainset/download.conf' 'dl.wechat.com 须先于 domainset/download.conf'
-assert_before 'DOMAIN,dl.wechat.com,DIRECT,extended-matching' 'List/non_ip/download.conf' 'dl.wechat.com 须先于 non_ip/download.conf'
+assert_before 'DOMAIN,dl.wechat.com,DIRECT' 'List/domainset/download.conf' 'dl.wechat.com 须先于 domainset/download.conf'
+assert_before 'DOMAIN,dl.wechat.com,DIRECT' 'List/non_ip/download.conf' 'dl.wechat.com 须先于 non_ip/download.conf'
 for ai_ref in 'ai-extra.list' 'List/non_ip/ai.conf' 'List/non_ip/apple_intelligence.conf'; do
   assert_before "$ai_ref" 'List/non_ip/apple_cn.conf' "$ai_ref 须先于 apple_cn.conf"
   assert_before "$ai_ref" 'List/non_ip/microsoft.conf' "$ai_ref 须先于 microsoft.conf"
@@ -655,8 +655,34 @@ grep -qFx 'DOMAIN-SUFFIX,ts.net,Tailnet' "$scan_root/Surge.conf" ||
   fail "缺少 Tailscale ts.net 域名规则"
 grep -qFx 'IP-CIDR,100.64.0.0/10,Tailnet,no-resolve' "$scan_root/Surge.conf" ||
   fail "缺少 Tailscale 100.64.0.0/10 CIDR 规则"
-grep -qE '^\*\.local = server:(system|syslib)$' "$scan_root/Surge.conf" ||
-  fail "[Host] 缺少 *.local = server:system 或 server:syslib"
+grep -qFx 'doh.360.cn = server:101.198.198.198' "$scan_root/Surge.conf" ||
+  fail "[Host] 缺少 doh.360.cn = server:101.198.198.198 独立自举"
+for reserved_suffix in local lan home.arpa m2m bogon; do
+  grep -qE "^\\*\\.${reserved_suffix//./\\.} = server:(system|syslib)\$" "$scan_root/Surge.conf" ||
+    fail "[Host] 缺少 *.${reserved_suffix} = server:system 或 server:syslib"
+done
+if awk '
+  BEGIN { sec=""; bad=0 }
+  /^[[:space:]]*\[Proxy\][[:space:]]*$/ { sec="proxy"; next }
+  /^[[:space:]]*\[Proxy Group\][[:space:]]*$/ { sec="group"; next }
+  /^[[:space:]]*\[/ { sec=""; next }
+  sec == "proxy" && /underlying-proxy[[:space:]]*=[[:space:]]*HK([[:space:]]*(,|$|#))/ {
+    n = $0; sub(/=.*/, "", n); gsub(/^[[:space:]]+|[[:space:]]+$/, "", n)
+    if (n != "") hk_chained[n] = 1
+  }
+  sec == "group" && /^[[:space:]]*(Intelligence|Stream|Telegram)[[:space:]]*=/ {
+    rhs = $0; sub(/^[^=]*=/, "", rhs); sub(/[[:space:]]*#!.*$/, "", rhs)
+    cnt = split(rhs, toks, ",")
+    for (i = 2; i <= cnt; i++) {
+      t = toks[i]; gsub(/^[[:space:]]+|[[:space:]]+$/, "", t)
+      if (t ~ /=/) break
+      if (t in hk_chained) bad = 1
+    }
+  }
+  END { exit bad }
+' "$scan_root/Surge.conf"; then :; else
+  fail "Intelligence/Stream/Telegram 不应包含挂载 HK 前置的链式节点"
+fi
 if grep -Eq '^[[:space:]]*vif-lockdown[[:space:]]*=' "$scan_root/Surge.conf"; then
   fail "主配置不应保留冗余的 vif-lockdown 项"
 fi
