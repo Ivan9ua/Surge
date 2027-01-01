@@ -239,6 +239,10 @@ for mutation in \
   's#^encrypted-dns-server = .*#&, https://120.53.53.53/dns-query#' \
   's#https://doh\.360\.cn/dns-query#https://1.12.12.12/dns-query#' \
   's#music\.taihe\.com,#musicapi.taihe.com, music.taihe.com,#' \
+  's#hmrz\.wo\.cn,#opencloud.wostore.cn, hmrz.wo.cn,#' \
+  's#, time\.apple\.com, #, #' \
+  '/^DOMAIN,apple,REJECT-NO-DROP,pre-matching$/d' \
+  '/^DOMAIN-SUFFIX,altstore,REJECT-NO-DROP,pre-matching$/d' \
   '/^PROCESS-NAME,\/Applications\/WeChat\.app\/,/d' \
   's|PROCESS-NAME,/Applications/WeChat.app/,DIRECT,include-children #!MACOS-ONLY|PROCESS-NAME,/Applications/WeChat.app/,DIRECT #!MACOS-ONLY|' \
   '/^\*\.local = server:/d' \

@@ -388,6 +388,8 @@ done
 grep -qFx 'tun-included-routes = 169.254.169.254/32' "$scan_root/Surge.conf" || fail "缺少 169.254.169.254 VIF 精准纳入路由"
 grep -qFx 'DOMAIN,metadata.google.internal,REJECT-NO-DROP,pre-matching' "$scan_root/Surge.conf" || fail "缺少 metadata.google.internal 预匹配拦截"
 grep -qE '^IP-CIDR,169\.254\.169\.254/32,REJECT-NO-DROP,(no-resolve,pre-matching|pre-matching,no-resolve)$' "$scan_root/Surge.conf" || fail "缺少 169.254.169.254/32 预匹配拦截"
+grep -qFx 'DOMAIN,apple,REJECT-NO-DROP,pre-matching' "$scan_root/Surge.conf" || fail "缺少单标签 apple 预匹配拦截"
+grep -qFx 'DOMAIN-SUFFIX,altstore,REJECT-NO-DROP,pre-matching' "$scan_root/Surge.conf" || fail "缺少伪顶级域 altstore 预匹配拦截"
 awk '
   /^\[/ { rewrite = ($0 == "[IP Rewrite]") }
   rewrite && $0 == "169.254.169.254 = reject" { found=1 }
@@ -438,7 +440,7 @@ fi
 if grep -Eq '^DOMAIN(-SUFFIX)?,(copilot-proxy\.githubusercontent\.com|origin-tracker\.githubusercontent\.com|oaiusercontent\.com)$' "$scan_root/ai-extra.list"; then
   fail "AI 补充含已被前置 domainset/cdn.conf 完全遮蔽的死规则"
 fi
-if grep -Eq '^DOMAIN-SUFFIX,(auth0\.com|stripe\.com|([a-z0-9-]+\.)*googleapis\.com|microsoft\.com|meta\.com|facebook\.com|instagram\.com|whatsapp\.net)$' "$scan_root/ai-extra.list"; then
+if grep -Eq '^DOMAIN-SUFFIX,(auth0\.com|stripe\.com|([a-z0-9-]+\.)*googleapis\.com|([a-z0-9-]+\.)*gstatic\.com|([a-z0-9-]+\.)*google\.com|microsoft\.com|meta\.com|facebook\.com|instagram\.com|whatsapp\.net)$' "$scan_root/ai-extra.list"; then
   fail "AI 补充含未经批准的宽泛共享服务"
 fi
 for ip_policy in 'reject REJECT-DROP,no-resolve' 'telegram Telegram,no-resolve' 'stream Stream,no-resolve' 'ai Intelligence,no-resolve' 'neteasemusic DIRECT,no-resolve'; do
@@ -469,8 +471,13 @@ setting_contains() {
   ' "$scan_root/Surge.conf"
 }
 
-if setting_contains always-real-ip musicapi.taihe.com || setting_contains always-real-ip mdn.open.wo.cn; then
-  fail "always-real-ip 仍残留已验证 NXDOMAIN 的失效域名"
+for retired_real_ip in musicapi.taihe.com mdn.open.wo.cn amobile.music.tc.qq.com opencloud.wostore.cn id.mail.wo.cn; do
+  if setting_contains always-real-ip "$retired_real_ip"; then
+    fail "always-real-ip 仍残留已验证失效的无记录域名: $retired_real_ip"
+  fi
+done
+if ! setting_contains always-real-ip 'time.apple.com'; then
+  fail "always-real-ip 缺少系统默认授时根域名: time.apple.com"
 fi
 grep -qFx 'RULE-SET,https://ruleset.skk.moe/List/non_ip/neteasemusic.conf,DIRECT,extended-matching' "$scan_root/Surge.conf" || fail "网易云音乐域名规则缺少直连或扩展匹配"
 if setting_contains always-real-ip '*.126.net' || ! setting_contains always-real-ip '*.music.126.net'; then
@@ -592,6 +599,8 @@ assert_before() {
 
 assert_before 'DOMAIN,metadata.google.internal' 'DOMAIN-SUFFIX,ts.net,Tailnet' '云元数据域名须先于 Tailnet'
 assert_before 'IP-CIDR,169.254.169.254/32' 'DOMAIN-SUFFIX,ts.net,Tailnet' '云元数据 IP 须先于 Tailnet'
+assert_before 'DOMAIN,apple,REJECT-NO-DROP,pre-matching' 'DOMAIN-SUFFIX,ts.net,Tailnet' '单标签 apple 拦截须先于 Tailnet'
+assert_before 'DOMAIN-SUFFIX,altstore,REJECT-NO-DROP,pre-matching' 'DOMAIN-SUFFIX,ts.net,Tailnet' '伪顶级域 altstore 拦截须先于 Tailnet'
 assert_before 'DOMAIN-SUFFIX,ts.net,Tailnet' 'List/non_ip/lan.conf' 'ts.net 须先于 non_ip/lan.conf'
 assert_before 'DOMAIN,dl.wechat.com,DIRECT' 'List/domainset/download.conf' 'dl.wechat.com 须先于 domainset/download.conf'
 assert_before 'DOMAIN,dl.wechat.com,DIRECT' 'List/non_ip/download.conf' 'dl.wechat.com 须先于 non_ip/download.conf'
