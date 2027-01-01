@@ -68,11 +68,8 @@ reject '个人 DNS 与 Host'
 sync_public
 grep -q '^encrypted-dns-server = .*https://dns.alidns.com/dns-query' "$fixture_dir/public/Surge.conf"
 grep -q '^dns.alidns.com = 223.5.5.5, 223.6.6.6' "$fixture_dir/public/Surge.conf"
+grep -qFx 'doh.360.cn = server:101.198.198.198' "$fixture_dir/public/Surge.conf"
 assert_absent 'test-account'
-if grep -qE '^doh\.360\.cn[[:space:]]*=' "$fixture_dir/public/Surge.conf"; then
-  echo '错误：同步重新加入了源配置已移除的 360 DoH 引导映射' >&2
-  exit 1
-fi
 
 mutate 's#^encrypted-dns-server = .*#&, https://private-doh.invalid/dns-query/SYNTHETIC_DOH_TOKEN#'
 reject '含路径令牌的私有 DoH'
@@ -204,17 +201,20 @@ fi
 
 for mutation in \
   's#ip/china_ip.conf,DIRECT#ip/china_ip.conf,DIRECT,no-resolve#' \
-  's#domainset/download.conf,Proxy,extended-matching#domainset/download.conf,DIRECT#' \
-  's#domainset/download.conf,Proxy,extended-matching#domainset/download.conf,Proxy#' \
+  's#domainset/download.conf,Proxy#domainset/download.conf,DIRECT#' \
+  's#domainset/download.conf,Proxy#domainset/download.conf,Proxy,extended-matching#' \
+  's#domainset/cdn.conf,Proxy#domainset/cdn.conf,Proxy,extended-matching#' \
   's#non_ip/domestic.conf,DIRECT,extended-matching#non_ip/domestic.conf,DIRECT#' \
-  's#non_ip/direct.conf,DIRECT,extended-matching#non_ip/direct.conf,DIRECT#' \
+  's#non_ip/direct.conf,DIRECT#non_ip/direct.conf,DIRECT,extended-matching#' \
   's#DOMAIN,captive\.apple\.com,DIRECT,extended-matching#DOMAIN,captive.apple.com,DIRECT#' \
   's#non_ip/apple_cn\.conf,DIRECT,extended-matching#non_ip/apple_cn.conf,DIRECT#' \
   's#non_ip/apple_cn\.conf,DIRECT,extended-matching#non_ip/apple_cn.conf,Proxy,extended-matching#' \
   's#non_ip/apple_services\.conf,Apple,extended-matching#non_ip/apple_services.conf,Apple#' \
   's#non_ip/microsoft\.conf,Microsoft,extended-matching#non_ip/microsoft.conf,Microsoft#' \
   's#non_ip/reject-drop\.conf,REJECT-DROP,pre-matching,extended-matching#non_ip/reject-drop.conf,REJECT-DROP,pre-matching#' \
-  's#non_ip/global\.conf,Proxy,extended-matching#non_ip/global.conf,Proxy#' \
+  's#non_ip/global\.conf,Proxy#non_ip/global.conf,Proxy,extended-matching#' \
+  's#^Intelligence = select, #Intelligence = select, VLESS-3, #' \
+  '/^doh\.360\.cn = server:101\.198\.198\.198$/d' \
   's#\*\.music\.126\.net#*.126.net#' \
   's#, captive\.apple\.com, #, #' \
   's#, \*\.ccb\.com, #, #' \
@@ -227,7 +227,8 @@ for mutation in \
   's#domainset/apple_cdn.conf,DIRECT,extended-matching#domainset/apple_cdn.conf,Proxy,extended-matching#' \
   's#non_ip/microsoft_cdn.conf,DIRECT,extended-matching#non_ip/microsoft_cdn.conf,DIRECT#' \
   's#non_ip/microsoft_cdn.conf,DIRECT,extended-matching#non_ip/microsoft_cdn.conf,Proxy,extended-matching#' \
-  's#domainset/reject.conf,REJECT,pre-matching,extended-matching#domainset/reject.conf,REJECT,pre-matching#' \
+  's#domainset/reject.conf,REJECT,extended-matching#domainset/reject.conf,REJECT,pre-matching,extended-matching#' \
+  's#domainset/reject.conf,REJECT,extended-matching#domainset/reject.conf,REJECT#' \
   's#ip/telegram.conf,Telegram,no-resolve#ip/telegram.conf,Telegram#' \
   's#ip/stream.conf,Stream,no-resolve#ip/stream.conf,Stream#' \
   's#ip/ai.conf,Intelligence,no-resolve#ip/ai.conf,Intelligence#' \
@@ -253,8 +254,8 @@ for mutation in \
   's|^idle-keepalive = 300$|idle-keepalive = 0|' \
   's|^idle-keepalive = 300$|idle-keepalive = -1|' \
   's|RULE-SET,https://ruleset.skk.moe/List/non_ip/reject.conf,REJECT,extended-matching|RULE-SET,https://ruleset.skk.moe/List/non_ip/reject.conf,REJECT,extended-matching #!MACOS-ONLY|' \
-  '/^DOMAIN,dl\.wechat\.com,DIRECT,extended-matching$/d' \
-  '/^DOMAIN-SET,.*domainset\/cdn.conf,Proxy,extended-matching$/d' \
+  '/^DOMAIN,dl\.wechat\.com,DIRECT$/d' \
+  '/^DOMAIN-SET,.*domainset\/cdn.conf,Proxy$/d' \
   '/^tun-included-routes = 169\.254\.169\.254\/32$/d' \
   '/^IP-CIDR,169\.254\.169\.254\/32,/d' \
   's#^\[IP Rewrite\]$#[Host]#' \
@@ -321,7 +322,7 @@ awk '
 reject 'reject-drop 广告规则置后降级'
 
 awk '
-  /^DOMAIN,dl\.wechat\.com,DIRECT,extended-matching$/ { dl=$0; next }
+  /^DOMAIN,dl\.wechat\.com,DIRECT$/ { dl=$0; next }
   { print }
   /List\/domainset\/download\.conf/ && dl { print dl; dl="" }
 ' "$repo_root/Surge.conf" > "$fixture_dir/source/Surge.conf"

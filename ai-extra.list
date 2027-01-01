@@ -1,13 +1,14 @@
 # NAME: AI Extra
-# UPDATED: 2026-11-30
-# TOTAL: 33
+# UPDATED: 2027-01-01
+# TOTAL: 34
 # 与 Sukka AI / Apple Intelligence 配合；引用策略 Intelligence,extended-matching。
 # 仅补 AI 产品域名；不含 IP、ASN、进程、通用登录/支付域和关键词。
 
-# Meta Muse：官方独立个人 Agent，覆盖 auth、Agent VM 及副域。
+# Meta Muse：官方独立个人 Agent，覆盖 auth、Agent VM、Graph 接口及副域。
 DOMAIN-SUFFIX,muse.ai
 DOMAIN-SUFFIX,metaaivm.com
 DOMAIN-SUFFIX,museai.com
+DOMAIN,meta.graph.meta.com
 
 # Microsoft Copilot：消费版与工作版专用入口，不包含微软通用登录。
 DOMAIN-SUFFIX,copilot.microsoft.com
